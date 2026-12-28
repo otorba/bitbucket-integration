@@ -17,6 +17,9 @@ final class Pull {
     String priority = "", qa = "", build = "", version;
     int priorityRank = Integer.MAX_VALUE;
     boolean pinned, reviewed;
+    // Owned by the Swing thread. Null means the count has not been loaded yet.
+    Integer filesSinceReview;
+    static final int COUNT_UNAVAILABLE = -1;
 
     Pull(JsonObject data, String me) {
         this.data = data;
@@ -57,6 +60,7 @@ final class Pull {
         approved = self != null && approved(self);
         lastReviewed = self == null ? "" : str(self, "lastReviewedCommit");
         newCommits = !lastReviewed.isBlank() && !head.equals(lastReviewed);
+        if (!newCommits && !lastReviewed.isBlank()) filesSinceReview = 0;
         lastCandidate = !draft && !approved && reviewers > 1 && yes == reviewers - 1 &&
             !"CONFLICTED".equals(str(object(props, "mergeResult"), "outcome"));
     }
@@ -68,6 +72,11 @@ final class Pull {
     }
 
     String version() { return version; }
+
+    boolean sameComparison(Pull other) {
+        return key.equals(other.key) && me.equals(other.me) && head.equals(other.head)
+            && base.equals(other.base) && lastReviewed.equals(other.lastReviewed);
+    }
 
     String snapshot() {
         var props = object(data, "properties");

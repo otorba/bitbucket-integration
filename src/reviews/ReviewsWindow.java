@@ -51,6 +51,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private final ReviewPanel ui = new ReviewPanel(this::select, this::threadAction, this::changeComparison);
         private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
         private final javax.swing.Timer timer;
+        private final QueueCounts counts;
         private final Set<String> seen = new HashSet<>();
         private String host = "", scope = "", account = "";
         private Bitbucket api;
@@ -64,6 +65,10 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         Session(Project project, ToolWindow window) {
             this.project = project;
             this.window = window;
+            counts = new QueueCounts(ui.queue, (pull, done) -> {
+                var client = api;
+                return background(() -> client.countSinceReview(pull), done::accept, error -> done.accept(COUNT_UNAVAILABLE));
+            });
             timer = new javax.swing.Timer(600_000, e -> {
                 if (api != null && review == null && !busy && (alerts || window.isVisible())) refresh();
             });
@@ -182,6 +187,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             disposed = true;
             if (review != null) review.doCancelAction();
             timer.stop();
+            counts.dispose();
             pool.shutdownNow();
             if (api != null) api.close();
         }

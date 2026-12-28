@@ -11,6 +11,7 @@ import javax.swing.event.*;
 import javax.swing.text.html.*;
 import java.awt.*;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.StringJoiner;
@@ -35,7 +36,7 @@ final class ReviewPanel extends JPanel {
     final JButton diff = new JButton("Open diff"), preview = new JButton("Preview Markdown"),
         inline = new JButton("File / line comment…");
     final JBTextField search = new JBTextField();
-    final JComboBox<String> filter = new JComboBox<>(new String[]{"Awaiting me", "All assigned", "Drafts", "Reviewed", "Approved"});
+    final JComboBox<String> filter = new JComboBox<>(new String[]{"Awaiting me", "All assigned", "Drafts", "Reviewed", "Approved", "New commits"});
     final JComboBox<String> versions = new JComboBox<>(new String[]{"All versions"});
     final JComboBox<String> order = new JComboBox<>(new String[]{"By deadline", "By priority"});
     final JCheckBox since = new JCheckBox("Since my last review");
@@ -173,6 +174,17 @@ final class ReviewPanel extends JPanel {
     List<Pull> pulls() { return pulls; }
 
     void display(List<Pull> pulls) {
+        // Reconnecting clears the inbox before the new server's rows arrive.
+        var counted = new HashMap<String, Pull>();
+        for (var old : this.pulls) {
+            if (old.newCommits && old.filesSinceReview != null && old.filesSinceReview >= 0) counted.put(old.key, old);
+        }
+        if (!counted.isEmpty()) {
+            for (var p : pulls) {
+                var old = counted.get(p.key);
+                if (old != null && p.sameComparison(old)) p.filesSinceReview = old.filesSinceReview;
+            }
+        }
         this.pulls = pulls;
         adjusting = true;
         Object old = versions.getSelectedItem();
@@ -191,6 +203,7 @@ final class ReviewPanel extends JPanel {
             case 2 -> p.draft;
             case 3 -> p.reviewed;
             case 4 -> p.approved;
+            case 5 -> p.newCommits;
             default -> true;
         }).filter(p -> versions.getSelectedIndex() <= 0 || p.version().equals(versions.getSelectedItem()))
           .filter(p -> query.isEmpty() || (p.key + " " + p.title + " " + p.source + " " + p.target + " " + p.author)
@@ -321,6 +334,10 @@ final class ReviewPanel extends JPanel {
         selected = d;
         since.setSelected(d != full);
         var p = full.pull();
+        if (d != full && active != null && active.sameComparison(p)) {
+            active.filesSinceReview = d.files().size();
+            queue.repaint();
+        }
         since.setEnabled(p.newCommits);
         String previous = p.lastReviewed;
         comparisonHint.setText(previous.isBlank() ? "No previous Bitbucket review" :
@@ -408,7 +425,8 @@ final class ReviewPanel extends JPanel {
             approvals.setForeground(secondary);
             deadline.setForeground(urgent(p) ? (p.due.isBefore(LocalDate.now()) ? RED : AMBER) :
                 p.pending() && LocalDate.now().plusDays(1).equals(p.due) ? AMBER : secondary);
-            third.setForeground(p.newCommits ? ACCENT : "Tested".equals(p.qa) ? GREEN : secondary);
+            third.setForeground(p.filesSinceReview != null && p.filesSinceReview > 0 ? ACCENT :
+                "Tested".equals(p.qa) ? GREEN : secondary);
             first.setText(p.title);
             id.setText("#" + p.id);
             second.setText(p.author + "  ·  " + p.repo + " → " + p.version());

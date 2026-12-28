@@ -45,12 +45,16 @@ final class Presentation {
 
     static String flags(Pull p) {
         var flags = new StringJoiner("   ·   ");
+        if (p.filesSinceReview != null) {
+            int count = p.filesSinceReview;
+            flags.add(count == COUNT_UNAVAILABLE ? "Count unavailable" :
+                count == 1 ? "1 file since review" : count + " files since review");
+        } else if (p.newCommits) flags.add("Counting files…");
         if (p.pinned) flags.add("Pinned");
         if (p.draft) flags.add("Draft");
         if (p.approved) flags.add("Approved");
         else if (p.reviewed) flags.add("Reviewed");
         else if ("NEEDS_WORK".equals(str(p.mine, "status"))) flags.add("Needs work");
-        if (p.newCommits) flags.add("New commits");
         if (p.lastCandidate && "Build passed".equals(p.build)) flags.add("Last reviewer");
         if (!p.priority.isBlank()) flags.add(p.priority);
         if (!p.qa.isBlank()) flags.add(p.qa);
