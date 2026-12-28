@@ -376,6 +376,40 @@ final class ServerChecks {
         assert tree.getMinSelectionRow() >= 0 && tree.selectedFile() == files.getLast();
         tree.setReviewed(files.getFirst(), true);
         assert tree.nextAfter(files.getLast()) == files.get(300);
+
+        var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
+        panel.display(List.of(d.pull()));
+        panel.queue.setSelectedIndex(0);
+        var threads = Collections.nCopies(80, d.threads().getFirst());
+        var large = new Bitbucket.Details(d.pull(), d.from(), d.to(), files, threads,
+            Collections.nCopies(1000, "abcd   Author\nMessage"), d.build(), d.linearSinceReview());
+        var messages = Presentation.discussion(threads);
+        bytes = bean.getCurrentThreadAllocatedBytes();
+        start = System.nanoTime();
+        panel.details(large, "<html><body>Overview</body></html>", messages,
+            List.of(d.from() + ".." + d.to(), files.getFirst().path()));
+        System.out.printf(Locale.ROOT, "Overview with 9,000 files, 80 threads, 1,000 commits: %.1f ms, %.3f MiB allocated on EDT%n",
+            (System.nanoTime() - start) / 1e6, (bean.getCurrentThreadAllocatedBytes() - bytes) / 1048576.0);
+        assert panel.description.getText().contains("Overview");
+        assert panel.tabs.indexOfTab("Changes (9000)") == 1 && panel.tabs.indexOfTab("Discussion (80)") == 2;
+        assert panel.tabs.indexOfTab("Commits (1000)") == 3;
+        assert panel.files.getRowCount() == 0 : "Overview created " + panel.files.getRowCount() + " hidden file rows";
+        assert panel.commits.getDocument().getLength() == 0 && !panel.conversation.getText().contains("Yes");
+        panel.tabs.setSelectedIndex(3);
+        assert panel.commits.getText().contains("Message");
+        panel.ensureFiles(); // Open a diff from outside the Changes tab.
+        assert panel.files.reviewed(files.getFirst());
+        panel.files.select(files.getLast());
+        panel.tabs.setSelectedIndex(0);
+        panel.tabs.setSelectedIndex(1);
+        assert panel.files.selectedFile() == files.getLast();
+        panel.queue.clearSelection();
+        assert panel.files.getRowCount() == 0 && panel.commits.getDocument().getLength() == 0;
+        panel.queue.setSelectedIndex(0);
+        panel.details(d, "<html><body>Next</body></html>", messages.subList(0, 1), null);
+        assert !panel.description.getText().contains("Next") && panel.files.selectedFile() == d.files().getFirst();
+        panel.tabs.setSelectedIndex(0);
+        assert panel.description.getText().contains("Next");
     }
 
     void run() throws Exception {
@@ -524,8 +558,11 @@ final class ServerChecks {
                 assert panel.drafts.discard.isEnabled();
                 assert panel.drafts.submit.getText().equals("Submit review…") && panel.drafts.submit.isEnabled()
                     : "No batch review action for saved comments";
+                panel.tabs.setSelectedIndex(1);
                 assert panel.since.isEnabled() && !panel.since.isSelected();
                 panel.since.doClick();
+                panel.tabs.setSelectedIndex(0);
+                panel.tabs.setSelectedIndex(1);
                 assert panel.since.isEnabled() && panel.comparisonHint.getText().contains("cancel") && !panel.diff.isEnabled()
                     : "Cannot cancel comparison while loading: " + panel.comparisonHint.getText();
                 panel.loadingChanges(100);
@@ -559,7 +596,9 @@ final class ServerChecks {
                 assert panel.actions.getComponent(6) == panel.copy && panel.actions.getComponent(7) == panel.open;
                 assert panel.files.selectedFile().equals(d.files().getFirst());
                 assert panel.approve.isEnabled() && panel.preview.isEnabled();
+                panel.tabs.setSelectedIndex(2);
                 assert panel.conversation.getText().contains("plan.md:2") && panel.conversation.getText().contains("Yes");
+                panel.tabs.setSelectedIndex(1);
                 panel.setSize(1386, 340);
                 layout(panel);
                 assert panel.search.getWidth() > 90 : panel.search.getSize();
@@ -614,6 +653,7 @@ final class ServerChecks {
                     inlineDoc.getCharacterElement(reply.getStartOffset()));
                 reader.fireHyperlinkUpdate(replyEvent);
                 assert clicks.removeFirst().equals("reply17");
+                panel.tabs.setSelectedIndex(2);
                 var document = (HTMLDocument) panel.conversation.getDocument();
                 var link = document.getIterator(HTML.Tag.A);
                 link.next();

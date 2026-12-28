@@ -548,6 +548,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             private void display(Change change, FilePair contents, int line, boolean left) {
                 file = change;
                 pair = contents;
+                ui.ensureFiles();
                 ui.files.select(file);
                 updateProgress();
                 var factory = DiffContentFactory.getInstance();

@@ -59,7 +59,10 @@ final class ReviewPanel extends JPanel {
     private final JBSplitter split = new JBSplitter(false, 0.32f);
     private List<Pull> pulls = List.of();
     private List<String> messages = List.of();
-    private boolean adjusting;
+    private String pendingOverview;
+    private List<String> pendingChecks;
+    private boolean pendingDiscussion, adjusting;
+    private int closed;
     private Pull active;
     private final Consumer<Pull> select;
     private final BiConsumer<String, JsonObject> onThread;
@@ -145,7 +148,11 @@ final class ReviewPanel extends JPanel {
         tabs.addTab("Discussion", withBar(scroll(conversation), resolved));
         tabs.addTab("Commits", scroll(commits));
         tabs.addTab("My drafts (0)", drafts);
-        resolved.addActionListener(e -> showThreads());
+        tabs.addChangeListener(e -> showSelectedTab());
+        resolved.addActionListener(e -> {
+            updateDiscussionCount();
+            showThreads();
+        });
         bindThreadLinks(conversation, null);
         empty.setHorizontalAlignment(SwingConstants.CENTER);
         empty.setForeground(MUTED);
@@ -269,11 +276,15 @@ final class ReviewPanel extends JPanel {
         build.setText("");
         tasks.setText("");
         reviewers.setVisible(false);
-        description.setText("");
-        commits.setText("");
-        files.display(null, null);
+        pendingOverview = null;
+        pendingChecks = null;
+        pendingDiscussion = false;
         messages = List.of();
-        conversation.setText("");
+        for (var pane : List.of(description, conversation)) {
+            if (pane.getDocument().getLength() > 0) pane.setDocument(pane.getEditorKit().createDefaultDocument());
+        }
+        if (commits.getDocument().getLength() > 0) commits.setDocument(new javax.swing.text.PlainDocument());
+        if (files.getRowCount() > 0) files.display(null, null);
     }
 
     void showDrafts(Drafts store) {
@@ -309,13 +320,13 @@ final class ReviewPanel extends JPanel {
             item.setBorder(JBUI.Borders.empty(4, 10));
             people.add(item);
         }
-        description.setText(html);
-        description.setCaretPosition(0);
-        commits.setText(String.join("\n\n", d.commits()));
+        pendingOverview = html;
+        pendingDiscussion = true;
+        closed = 0;
+        for (var thread : d.threads()) if (settled(thread)) closed++;
+        updateDiscussionCount();
         tabs.setTitleAt(3, "Commits (" + d.commits().size() + ")");
-        commits.setCaretPosition(0);
         comparison(d, saved);
-        showThreads();
         approve.setText(p.approved ? "Unapprove" : "Approve");
         needs.setText("NEEDS_WORK".equals(str(p.mine, "status")) ? "Clear needs work" : "Needs work");
         approve.setEnabled(!p.draft);
@@ -346,8 +357,37 @@ final class ReviewPanel extends JPanel {
             d.files().isEmpty() ? "No file changes" :
             range(previous, p.head));
         comparisonHint.setToolTipText(previous.isBlank() ? null : previous + " → " + p.head);
-        files.display(d, saved);
+        pendingChecks = saved == null ? List.of() : saved;
         tabs.setTitleAt(1, "Changes (" + d.files().size() + ")");
+        showSelectedTab();
+    }
+
+    // The full PR and its range share the same overview, commits and discussion.
+    private void showSelectedTab() {
+        if (selected == null) return;
+        switch (tabs.getSelectedIndex()) {
+            case 0 -> {
+                if (pendingOverview == null) return;
+                description.setText(pendingOverview);
+                description.setCaretPosition(0);
+                pendingOverview = null;
+            }
+            case 1 -> ensureFiles();
+            case 2 -> { if (pendingDiscussion) showThreads(); }
+            case 3 -> {
+                if (commits.getDocument().getLength() != 0) return;
+                commits.setText(String.join("\n\n", full.commits()));
+                commits.setCaretPosition(0);
+            }
+        }
+    }
+
+    // A discussion link can open a diff before the Changes tab is visited.
+    void ensureFiles() {
+        if (pendingChecks == null) return;
+        var saved = pendingChecks;
+        pendingChecks = null;
+        files.display(selected, saved);
     }
 
     private void bindThreadLinks(JEditorPane pane, Details owner) {
@@ -372,15 +412,18 @@ final class ReviewPanel extends JPanel {
         return scroll;
     }
 
+    private void updateDiscussionCount() {
+        int shown = messages.size() - (resolved.isSelected() ? 0 : closed);
+        tabs.setTitleAt(2, "Discussion (" + shown + ")");
+        resolved.setText("Show resolved (" + closed + ")");
+    }
+
     private void showThreads() {
         if (selected == null) return;
         var body = new StringJoiner("<hr>", "<html><body>", "</body></html>");
-        int closed = 0;
+        pendingDiscussion = false;
         for (int i = 0; i < messages.size(); i++) {
-            if (settled(selected.threads().get(i))) {
-                closed++;
-                if (!resolved.isSelected()) continue;
-            }
+            if (!resolved.isSelected() && settled(selected.threads().get(i))) continue;
             body.add(threadHtml(selected.threads().get(i), i, messages.get(i), false));
         }
         int shown = messages.size() - (resolved.isSelected() ? 0 : closed);
@@ -388,8 +431,6 @@ final class ReviewPanel extends JPanel {
         conversation.setDocument(conversation.getEditorKit().createDefaultDocument());
         conversation.setText(body.toString());
         conversation.setCaretPosition(0);
-        tabs.setTitleAt(2, "Discussion (" + shown + ")");
-        resolved.setText("Show resolved (" + closed + ")");
     }
 
     private static final class Card extends JPanel implements ListCellRenderer<Pull> {
