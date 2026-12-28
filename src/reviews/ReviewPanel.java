@@ -1,105 +1,162 @@
 package reviews;
 
 import com.google.gson.JsonObject;
+import com.intellij.icons.AllIcons;
+import com.intellij.ui.JBColor;
+import com.intellij.ui.JBSplitter;
+import com.intellij.ui.components.*;
+import com.intellij.util.ui.JBUI;
 import javax.swing.*;
 import javax.swing.event.*;
+import javax.swing.text.html.*;
 import java.awt.*;
-import java.awt.event.*;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
+import java.util.StringJoiner;
 import java.util.function.*;
 import static reviews.Bitbucket.*;
 import static reviews.Pull.*;
 import static reviews.Presentation.*;
 
 final class ReviewPanel extends JPanel {
-    final JButton connect = button("Account…"), refresh = button("Refresh"), pin = button("Pin"),
-        mark = button("Mark reviewed"), open = button("Browser"), copy = button("Copy link"),
-        approve = button("Approve"), needs = button("Needs work"), comment = button("Comment…"),
-        diff = button("Open diff"), preview = button("Preview Markdown"), inline = button("File / line comment…"),
-        reply = button("Reply…"), resolve = button("Resolve"), jump = button("Show diff");
-    final JTextField search = new JTextField(15);
+    static final Color GREEN = new JBColor(0x20733D, 0x89C990), RED = new JBColor(0xAD302D, 0xFF998B);
+    private static final Color AMBER = new JBColor(0x8B5700, 0xEAC07D);
+    private static final Color MUTED = JBColor.namedColor("Label.infoForeground", new JBColor(0x646A73, 0xADB3BD));
+    private static final Color ACCENT = new JBColor(0x255FCC, 0x88B4FF);
+
+    final JButton pin = new JButton(), review = new JButton("Review ▾") {
+        @Override public boolean isDefaultButton() { return true; }
+    };
+    final JButton reviewers = new JButton();
+    final JMenuItem mark = new JMenuItem("Mark reviewed"), open = new JMenuItem("Open in browser"),
+        copy = new JMenuItem("Copy link"), approve = new JMenuItem("Approve"),
+        needs = new JMenuItem("Needs work"), comment = new JMenuItem("Comment…");
+    final JButton diff = new JButton("Open diff"), preview = new JButton("Preview Markdown"),
+        inline = new JButton("File / line comment…");
+    final JBTextField search = new JBTextField();
     final JComboBox<String> filter = new JComboBox<>(new String[]{"Awaiting me", "All assigned", "Drafts", "Reviewed", "Approved"});
     final JComboBox<String> versions = new JComboBox<>(new String[]{"All versions"});
-    final JComboBox<String> order = new JComboBox<>(new String[]{"Deadline", "Priority"});
+    final JComboBox<String> order = new JComboBox<>(new String[]{"By deadline", "By priority"});
     final JCheckBox resolved = new JCheckBox("Show resolved");
-    final JCheckBox alerts = new JCheckBox("Alerts");
-    final JList<Pull> queue = new JList<>();
-    final JList<Change> files = new JList<>();
-    final JList<JsonObject> threads = new JList<>();
-    final JLabel status = label("Connect a Bitbucket account to see assigned reviews.");
-    final JLabel count = label(""), title = label("Select a pull request"), summary = label("");
-    final JEditorPane description = new JEditorPane("text/html", "");
-    final JTextArea conversation = text(), commits = text();
-    final JTabbedPane tabs = new JTabbedPane();
+    final JBList<Pull> queue = new JBList<>() {
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+    };
+    final ChangedFiles files = new ChangedFiles(diff, preview, inline);
+    final JLabel status = label("Open the tool window options and choose Account to connect to Bitbucket.");
+    final JLabel count = label(""), title = label("Select a pull request"), number = label(""), summary = label("");
+    final JLabel build = label(""), tasks = label("");
+    final JEditorPane description = reader(), conversation = reader();
+    final JTextArea commits = new JTextArea();
+    final JTabbedPane tabs = new JBTabbedPane();
+    final JPopupMenu actions = new JPopupMenu(), people = new JPopupMenu();
+    private final JPanel header = new JPanel(new BorderLayout());
+    private final JLabel empty = label("");
+    private final JBSplitter split = new JBSplitter(false, 0.32f);
     private List<Pull> pulls = List.of();
+    private List<String> messages = List.of();
     private boolean adjusting;
     private final Consumer<Pull> select;
     Details selected;
 
-    ReviewPanel(Consumer<Pull> select) {
-        super(new BorderLayout(8, 6));
+    ReviewPanel(Consumer<Pull> select, BiConsumer<String, JsonObject> onThread) {
+        super(new BorderLayout());
         this.select = select;
-        setBorder(BorderFactory.createEmptyBorder(5, 8, 5, 8));
-        add(row(refresh, filter, label("Find"), search, versions, label("Sort"), order, count, alerts, connect), BorderLayout.NORTH);
-        add(status, BorderLayout.SOUTH);
+        search.getEmptyText().setText("Search PRs");
+        search.getAccessibleContext().setAccessibleName("Search PRs");
+        versions.setPrototypeDisplayValue("All versions");
+        versions.setRenderer(new DefaultListCellRenderer() {
+            { putClientProperty("html.disable", true); }
+        });
         var left = new JPanel(new BorderLayout());
+        left.add(line(filter, search, versions), BorderLayout.NORTH);
         left.add(scroll(queue));
-        left.add(row(pin, mark, copy, open), BorderLayout.SOUTH);
-        var right = new JPanel(new BorderLayout());
-        var header = new JPanel(new GridLayout(2, 1));
-        title.setFont(title.getFont().deriveFont(Font.BOLD));
-        header.add(title);
-        header.add(summary);
-        right.add(header, BorderLayout.NORTH);
-        description.setEditable(false);
-        description.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true);
-        tabs.addTab("Overview", scroll(description));
-        tabs.addTab("Changes", withBar(scroll(files), diff, preview, inline));
-        tabs.addTab("Discussion", withBar(split(scroll(threads), scroll(conversation), 0.41), resolved, reply, resolve, jump));
-        tabs.addTab("Commits", scroll(commits));
-        right.add(tabs);
-        right.add(row(comment, needs, approve), BorderLayout.SOUTH);
-        add(split(left, right, 0.38));
+        left.add(line(null, count, order), BorderLayout.SOUTH);
+        count.setForeground(MUTED);
+        queue.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        queue.getEmptyText().setText("No matching reviews");
         queue.setCellRenderer(new Card());
-        files.setCellRenderer(renderer(Change::toString));
-        threads.setCellRenderer(renderer(t -> (settled(t) ? "Resolved · " : "") +
-            str(object(t, "author"), "displayName") + "   " + Presentation.location(t) + "   " + str(t, "text").replace('\n', ' ')));
         queue.addListSelectionListener(e -> {
             if (!adjusting && !e.getValueIsAdjusting()) changeSelection();
         });
-        threads.addListSelectionListener(e -> {
-            var t = threads.getSelectedValue();
-            conversation.setText(t == null ? "" : discussion(t));
-            conversation.setCaretPosition(0);
-            reply.setEnabled(t != null);
-            resolve.setEnabled(t != null && !settled(t));
-            jump.setEnabled(t != null && !Presentation.location(t).isBlank());
-        });
-        files.addListSelectionListener(e -> {
-            var file = files.getSelectedValue();
-            diff.setEnabled(file != null);
-            inline.setEnabled(file != null);
-            preview.setEnabled(file != null && file.path().matches("(?i).*\\.(md|markdown)$"));
-        });
-        files.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) diff.doClick();
-            }
-        });
-        files.getInputMap().put(KeyStroke.getKeyStroke("ENTER"), "diff");
-        files.getActionMap().put("diff", new AbstractAction() {
-            @Override public void actionPerformed(ActionEvent e) { diff.doClick(); }
-        });
-        resolved.addActionListener(e -> showThreads());
         for (var combo : List.of(filter, versions, order)) combo.addActionListener(e -> { if (!adjusting) render(false); });
         search.getDocument().addDocumentListener(new DocumentListener() {
             public void changedUpdate(DocumentEvent e) { render(false); }
             public void insertUpdate(DocumentEvent e) { render(false); }
             public void removeUpdate(DocumentEvent e) { render(false); }
         });
+
+        var right = new JPanel(new BorderLayout());
+        number.setForeground(MUTED);
+        title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() + JBUI.scale(1)));
+        for (var b : List.of(pin, reviewers)) {
+            b.setBorder(JBUI.Borders.empty(2, 4));
+            b.setContentAreaFilled(false);
+            b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+        actions.add(comment);
+        actions.add(needs);
+        actions.add(approve);
+        actions.addSeparator();
+        actions.add(mark);
+        actions.addSeparator();
+        actions.add(copy);
+        actions.add(open);
+        review.addActionListener(e -> actions.show(review, review.getWidth() - actions.getPreferredSize().width, review.getHeight()));
+        reviewers.addActionListener(e -> people.show(reviewers, 0, reviewers.getHeight()));
+        summary.setForeground(MUTED);
+        tasks.setForeground(AMBER);
+        header.add(line(number, title, row(pin, review)), BorderLayout.NORTH);
+        header.add(line(null, summary, row(build, reviewers, tasks)));
+        right.add(header, BorderLayout.NORTH);
+        commits.setEditable(false);
+        commits.setLineWrap(true);
+        commits.setWrapStyleWord(true);
+        commits.setMargin(JBUI.insets(8, 12));
+        tabs.addTab("Overview", scroll(description));
+        var fileActions = new JPanel(new GridLayout(1, 3, JBUI.scale(4), 0));
+        fileActions.add(diff);
+        fileActions.add(preview);
+        fileActions.add(inline);
+        var fileBar = Box.createHorizontalBox();
+        fileBar.add(fileActions);
+        fileBar.add(Box.createHorizontalGlue());
+        fileActions.setMaximumSize(fileActions.getPreferredSize());
+        tabs.addTab("Changes", withBar(scroll(files), fileBar));
+        tabs.addTab("Discussion", withBar(scroll(conversation), resolved));
+        tabs.addTab("Commits", scroll(commits));
+        resolved.addActionListener(e -> showThreads());
+        conversation.addHyperlinkListener(e -> {
+            if (e.getEventType() != HyperlinkEvent.EventType.ACTIVATED || selected == null ||
+                e.getSourceElement().getDocument() != conversation.getDocument()) return;
+            String[] link = e.getDescription().split("/");
+            onThread.accept(link[0], selected.threads().get(Integer.parseInt(link[1])));
+        });
+        empty.setHorizontalAlignment(SwingConstants.CENTER);
+        empty.setForeground(MUTED);
+        var body = new JPanel(new CardLayout());
+        body.add(empty, "empty");
+        body.add(tabs, "review");
+        right.add(body);
+        split.setFirstComponent(left);
+        split.setSecondComponent(right);
+        split.setDividerWidth(JBUI.scale(1));
+        left.setMinimumSize(JBUI.size(325, 140));
+        right.setMinimumSize(JBUI.size(380, 140));
+        add(split);
+        status.setBorder(JBUI.Borders.empty(4, 10));
+        status.addPropertyChangeListener("text", e -> status.setVisible(!status.getText().isEmpty()));
+        add(status, BorderLayout.SOUTH);
         clear();
     }
+
+    @Override public void doLayout() {
+        boolean vertical = getWidth() < JBUI.scale(730);
+        if (split.isVertical() != vertical) split.setOrientation(vertical);
+        super.doLayout();
+    }
+
+    List<Pull> pulls() { return pulls; }
 
     void display(List<Pull> pulls) {
         this.pulls = pulls;
@@ -117,7 +174,7 @@ final class ReviewPanel extends JPanel {
         var active = queue.getSelectedValue();
         String query = search.getText().strip().toLowerCase(Locale.ROOT);
         var visible = pulls.stream().filter(p -> switch (filter.getSelectedIndex()) {
-            case 0 -> p.pinned || !p.approved && !p.draft && !p.reviewed;
+            case 0 -> p.pinned || p.pending();
             case 2 -> p.draft;
             case 3 -> p.reviewed;
             case 4 -> p.approved;
@@ -127,56 +184,101 @@ final class ReviewPanel extends JPanel {
               .toLowerCase(Locale.ROOT).contains(query))
           .sorted(Pull.order(order.getSelectedIndex() == 1)).toArray(Pull[]::new);
         queue.setListData(visible);
-        int index = -1, due = 0;
-        for (int i = 0; i < visible.length; i++) {
-            if (active != null && active.key.equals(visible[i].key)) index = i;
-            if (urgent(visible[i])) due++;
+        count.setText(visible.length + " of " + pulls.size() + " assigned");
+        if (active != null) {
+            for (int i = 0; i < visible.length; i++) {
+                if (active.key.equals(visible[i].key)) {
+                    queue.setSelectedIndex(i);
+                    queue.ensureIndexIsVisible(i);
+                    break;
+                }
+            }
         }
-        count.setText(visible.length + " of " + pulls.size() + "   •   " + due + " due");
-        if (index >= 0) queue.setSelectedIndex(index);
         adjusting = false;
         if (reload || active != queue.getSelectedValue()) changeSelection();
+        else if (active != null) updatePin(active);
+    }
+
+    private void updatePin(Pull p) {
+        pin.setIcon(p.pinned ? AllIcons.Nodes.Favorite : AllIcons.Nodes.NotFavoriteOnHover);
+        pin.setToolTipText(p.pinned ? "Unpin" : "Pin");
+        pin.getAccessibleContext().setAccessibleName(pin.getToolTipText());
     }
 
     private void changeSelection() {
         clear();
         var p = queue.getSelectedValue();
         if (p != null) {
-            title.setText(p.key + "    " + p.title);
-            summary.setText(p.source + " → " + p.target);
-            pin.setText(p.pinned ? "Unpin" : "Pin");
+            header.setVisible(true);
+            empty.setText("");
+            number.setText("#" + p.id);
+            number.setToolTipText(p.key);
+            title.setText(p.title);
+            title.setToolTipText(p.key + "   " + p.title);
+            String refs = p.source + " → " + p.target;
+            summary.setText(refs);
+            summary.setToolTipText(p.key + "   " + refs + "   " + p.head);
+            updatePin(p);
             mark.setText(p.reviewed ? "Return to queue" : "Mark reviewed");
-            for (var b : List.of(pin, open, copy)) b.setEnabled(true);
+            for (var b : List.of(pin, review, open, copy)) b.setEnabled(true);
         }
         select.accept(p);
     }
 
     private void clear() {
         selected = null;
-        title.setText("Select a pull request");
-        summary.setText("");
+        actions.setVisible(false);
+        people.setVisible(false);
+        people.removeAll();
+        header.setVisible(false);
+        tabs.setVisible(false);
+        empty.setText("Select a pull request to review");
+        empty.setVisible(true);
+        build.setText("");
+        tasks.setText("");
+        reviewers.setVisible(false);
         description.setText("");
         commits.setText("");
-        files.setListData(new Change[0]);
-        threads.setListData(new JsonObject[0]);
+        files.display(List.of());
+        messages = List.of();
         conversation.setText("");
-        tabs.setTitleAt(1, "Changes");
-        tabs.setTitleAt(2, "Discussion");
-        for (var b : List.of(pin, mark, copy, open, approve, needs, comment, diff, preview, inline, reply, resolve, jump))
+        for (var b : List.of(pin, review, mark, copy, open, approve, needs, comment, diff, preview, inline))
             b.setEnabled(false);
     }
 
-    void details(Details d, String html) {
+    void details(Details d, String html, List<String> messages) {
         selected = d;
+        this.messages = messages;
         var p = d.pull();
-        summary.setText(p.source + " → " + p.target + "   •   " + d.build() + "   •   " + p.approvals + "/" +
-            p.reviewers + " approvals   •   " + queue.getSelectedValue().tasks + " open tasks");
+        build.setText(d.build());
+        build.setForeground(switch (d.build()) {
+            case "Build passed" -> GREEN;
+            case "Build failed" -> RED;
+            default -> MUTED;
+        });
+        int n = queue.getSelectedValue().tasks;
+        tasks.setText(n == 0 ? "" : n + (n == 1 ? " open task" : " open tasks"));
+        reviewers.setText(p.approvals + "/" + p.reviewers + " approved ▾");
+        var avatars = new Initials(p.reviewers);
+        reviewers.setIcon(avatars);
+        reviewers.setVisible(true);
+        people.removeAll();
+        for (var entry : p.participants()) {
+            var person = entry.getAsJsonObject();
+            String name = user(person);
+            if (name.isBlank()) name = str(object(person, "user"), "name");
+            avatars.add(name);
+            String state = approved(person) ? "Approved" : "NEEDS_WORK".equals(str(person, "status")) ? "Needs work" : "Pending";
+            var item = label(name + "    ·    " + state);
+            item.setBorder(JBUI.Borders.empty(4, 10));
+            people.add(item);
+        }
         description.setText(html);
         description.setCaretPosition(0);
-        commits.setText(d.commits());
+        commits.setText(String.join("\n\n", d.commits()));
+        tabs.setTitleAt(3, "Commits (" + d.commits().size() + ")");
         commits.setCaretPosition(0);
-        files.setListData(d.files().toArray(Change[]::new));
-        if (!d.files().isEmpty()) files.setSelectedIndex(0);
+        files.display(d.files());
         tabs.setTitleAt(1, "Changes (" + d.files().size() + ")");
         showThreads();
         approve.setText(p.approved ? "Unapprove" : "Approve");
@@ -185,42 +287,111 @@ final class ReviewPanel extends JPanel {
         needs.setEnabled(!p.draft);
         comment.setEnabled(true);
         mark.setEnabled(true);
+        empty.setVisible(false);
+        tabs.setVisible(true);
     }
 
     private void showThreads() {
         if (selected == null) return;
-        var all = selected.threads();
-        var shown = all.stream().filter(t -> resolved.isSelected() || !settled(t)).toArray(JsonObject[]::new);
-        threads.setListData(shown);
-        if (shown.length > 0) threads.setSelectedIndex(0);
-        tabs.setTitleAt(2, "Discussion (" + shown.length + "/" + all.size() + ")");
-    }
-
-    private static <T> ListCellRenderer<T> renderer(Function<T, String> display) {
-        var renderer = new DefaultListCellRenderer();
-        renderer.putClientProperty("html.disable", true);
-        return (list, value, index, selected, focused) ->
-            renderer.getListCellRendererComponent(list, display.apply(value), index, selected, focused);
+        var body = new StringJoiner("<hr>", "<html><body>", "</body></html>");
+        int closed = 0;
+        for (int i = 0; i < messages.size(); i++) {
+            if (settled(selected.threads().get(i))) {
+                closed++;
+                if (!resolved.isSelected()) continue;
+            }
+            body.add(messages.get(i));
+        }
+        int shown = messages.size() - (resolved.isSelected() ? 0 : closed);
+        if (shown == 0) body.add(messages.isEmpty() ? "No discussion yet" : "All threads resolved");
+        conversation.setDocument(conversation.getEditorKit().createDefaultDocument());
+        conversation.setText(body.toString());
+        conversation.setCaretPosition(0);
+        tabs.setTitleAt(2, "Discussion (" + shown + ")");
+        resolved.setText("Show resolved (" + closed + ")");
     }
 
     private static final class Card extends JPanel implements ListCellRenderer<Pull> {
         final JLabel first = label(""), second = label(""), third = label("");
+        final JLabel id = label(""), deadline = label(""), approvals = label("");
+
         Card() {
-            super(new GridLayout(3, 1, 0, 2));
-            setBorder(BorderFactory.createEmptyBorder(6, 9, 6, 9));
+            super(new GridLayout(3, 1, 0, JBUI.scale(3)));
             first.setFont(first.getFont().deriveFont(Font.BOLD));
-            add(first); add(second); add(third);
+            add(pair(first, id));
+            add(pair(second, deadline));
+            add(pair(third, approvals));
         }
+
+        private JPanel pair(JLabel text, JLabel detail) {
+            var line = new JPanel(new BorderLayout(JBUI.scale(5), 0));
+            line.setOpaque(false);
+            line.add(text);
+            line.add(detail, BorderLayout.EAST);
+            return line;
+        }
+
         public Component getListCellRendererComponent(JList<? extends Pull> list, Pull p, int index, boolean selected, boolean focus) {
             setBackground(selected ? list.getSelectionBackground() : list.getBackground());
+            setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, JBUI.scale(3), 0, 0, selected ? ACCENT : getBackground()),
+                JBUI.Borders.empty(8, 9, 8, 12)));
             var color = selected ? list.getSelectionForeground() : list.getForeground();
+            var secondary = selected ? color : MUTED;
             first.setForeground(color);
-            second.setForeground(color);
-            third.setForeground(!selected && (urgent(p) || p.priorityRank() < 2) ? new Color(217, 79, 67) : color);
-            first.setText("#" + p.id + "   " + p.title);
-            second.setText(p.author + "   ·   " + p.repo + " → " + p.target + "   ·   " + p.age() + "d old");
-            third.setText(due(p) + "    " + flags(p));
+            id.setForeground(secondary);
+            second.setForeground(secondary);
+            approvals.setForeground(secondary);
+            deadline.setForeground(urgent(p) ? (p.due.isBefore(LocalDate.now()) ? RED : AMBER) :
+                p.pending() && LocalDate.now().plusDays(1).equals(p.due) ? AMBER : secondary);
+            third.setForeground(p.newCommits ? ACCENT : "Tested".equals(p.qa) ? GREEN : secondary);
+            first.setText(p.title);
+            id.setText("#" + p.id);
+            second.setText(p.author + "  ·  " + p.repo + " → " + p.version());
+            third.setText(flags(p));
+            deadline.setText(due(p));
+            approvals.setText(p.approvals + "/" + p.reviewers + " approvals");
+            setToolTipText(p.key + "   " + p.title + "   ·   " + p.age() + "d old" +
+                (p.due == null ? "" : "   ·   Due " + p.due) + "   ·   " + third.getText());
             return this;
+        }
+    }
+
+    private static final class Initials implements Icon {
+        private final String[] initials;
+        private static final Color[] COLORS = {new Color(0x465984), new Color(0x795682), new Color(0x397464)};
+
+        private int count;
+
+        Initials(int reviewers) {
+            initials = new String[Math.min(COLORS.length, reviewers)];
+        }
+
+        void add(String displayName) {
+            if (count == initials.length) return;
+            String name = displayName.strip();
+            int last = name.lastIndexOf(' ');
+            initials[count++] = name.isEmpty() ? "?" : (name.substring(0, 1) +
+                (last < 0 ? "" : name.substring(last + 1, last + 2))).toUpperCase(Locale.ROOT);
+        }
+
+        public int getIconWidth() { return JBUI.scale(initials.length * 16 + 4); }
+        public int getIconHeight() { return JBUI.scale(20); }
+
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            var graphics = (Graphics2D) g.create();
+            graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            graphics.setFont(c.getFont().deriveFont(Font.BOLD, (float) JBUI.scale(9)));
+            var fm = graphics.getFontMetrics();
+            int size = getIconHeight();
+            for (int i = 0; i < initials.length; i++, x += JBUI.scale(16)) {
+                graphics.setColor(COLORS[i]);
+                graphics.fillOval(x, y, size, size);
+                graphics.setColor(Color.WHITE);
+                graphics.drawString(initials[i], x + (size - fm.stringWidth(initials[i])) / 2,
+                    y + (size - fm.getHeight()) / 2 + fm.getAscent());
+            }
+            graphics.dispose();
         }
     }
 
@@ -231,46 +402,49 @@ final class ReviewPanel extends JPanel {
         return label;
     }
 
-    private static JButton button(String name) { return new JButton(name); }
-
-    static JTextArea text() {
-        var t = new JTextArea();
-        t.setEditable(false);
-        t.setLineWrap(true);
-        t.setWrapStyleWord(true);
-        t.setMargin(new Insets(8, 8, 8, 8));
-        return t;
+    static JEditorPane reader() {
+        var pane = new JEditorPane();
+        var kit = new HTMLEditorKit();
+        var style = new StyleSheet();
+        style.addStyleSheet(kit.getStyleSheet());
+        style.addRule("body {margin: 0} p, ul, ol, pre {margin: 3px 0 7px} " +
+            "h1, h2, h3, h4 {font-size: 110%; margin: 6px 0 3px} " +
+            "blockquote {margin: 4px 0 4px 16px; padding-left: 8px; border-left: 2px solid #808080} " +
+            "ul, ol {margin-left: 20px} a {color: #" + String.format("%06x", ACCENT.getRGB() & 0xffffff) + "}");
+        kit.setStyleSheet(style);
+        pane.setEditorKit(kit);
+        pane.setEditable(false);
+        pane.setFont(UIManager.getFont("Label.font"));
+        pane.setBorder(JBUI.Borders.empty(6, 12));
+        pane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true);
+        return pane;
     }
 
-    private static JPanel withBar(Component center, Component... actions) {
+    private static JPanel withBar(Component center, Component actions) {
         var panel = new JPanel(new BorderLayout());
         panel.add(center);
-        panel.add(row(actions), BorderLayout.SOUTH);
+        panel.add(actions, BorderLayout.SOUTH);
         return panel;
     }
 
     private static JPanel row(Component... items) {
-        var row = new JPanel(new FlowLayout(FlowLayout.LEADING, 5, 2));
+        var row = new JPanel(new FlowLayout(FlowLayout.LEADING, JBUI.scale(6), JBUI.scale(2)));
         for (var item : items) row.add(item);
         return row;
     }
 
-    private static JSplitPane split(Component a, Component b, double ratio) {
-        var pane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, a, b);
-        pane.setResizeWeight(ratio);
-        pane.setDividerLocation(ratio);
-        pane.setBorder(null);
-        return pane;
-    }
-
-    private static JScrollPane scroll(JList<?> list) {
-        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        return scroll((Component) list);
+    private static JPanel line(Component left, Component center, Component right) {
+        var panel = new JPanel(new BorderLayout(JBUI.scale(6), 0));
+        panel.setBorder(JBUI.Borders.empty(3, 9));
+        if (left != null) panel.add(left, BorderLayout.WEST);
+        panel.add(center);
+        panel.add(right, BorderLayout.EAST);
+        return panel;
     }
 
     private static JScrollPane scroll(Component component) {
-        var pane = new JScrollPane(component);
-        pane.setPreferredSize(new Dimension(260, 200));
+        var pane = new JBScrollPane(component);
+        pane.setBorder(null);
         return pane;
     }
 }

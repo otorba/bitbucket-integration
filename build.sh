@@ -18,7 +18,11 @@ mkdir -p "$work/classes/META-INF"
 cp resources/META-INF/plugin.xml "$work/classes/META-INF/"
 (cd "$work/classes" && zip -q -r "$work/BitbucketReviews/lib/bitbucket-reviews.jar" .)
 compile -d "$work/tests" test/reviews/*.java
-"$jdk/bin/java" -Djava.awt.headless=true -ea -cp "$work/tests:$work/BitbucketReviews/lib/*:$sdk/lib/*" reviews.Checks
+# Native Rider controls use the same Swing access and JNA dispatch library as the IDE.
+"$jdk/bin/java" --add-opens=java.desktop/javax.swing=ALL-UNNAMED \
+  --add-opens=java.desktop/javax.swing.plaf.basic=ALL-UNNAMED --enable-native-access=ALL-UNNAMED \
+  "-Djna.boot.library.path=$sdk/lib/jna/aarch64:$sdk/lib/jna/amd64" -Djava.awt.headless=true -ea \
+  -cp "$work/tests:$work/BitbucketReviews/lib/*:$sdk/lib/*" reviews.Checks
 (cd "$work" && zip -qr BitbucketReviews.zip BitbucketReviews)
 mv "$work/BitbucketReviews.zip" build/
 echo "Built $PWD/build/BitbucketReviews.zip"

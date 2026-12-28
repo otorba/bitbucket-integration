@@ -6,6 +6,9 @@ import java.io.*;
 import java.net.*;
 import java.nio.file.*;
 import java.util.*;
+import javax.swing.event.HyperlinkEvent;
+import javax.swing.text.html.HTML;
+import javax.swing.text.html.HTMLDocument;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 final class ServerChecks {
@@ -70,6 +73,11 @@ final class ServerChecks {
         try (var out = exchange.getResponseBody()) { out.write(bytes); }
     }
 
+    private static void layout(java.awt.Container view) {
+        view.doLayout();
+        for (var c : view.getComponents()) if (c instanceof java.awt.Container child) layout(child);
+    }
+
     void run() throws Exception {
         assert Bitbucket.server("https://example.org/stash/").equals("https://example.org/stash");
         for (String invalid : List.of("http://example.org", "https://a@example.org", "https://example.org/?token")) {
@@ -131,7 +139,10 @@ final class ServerChecks {
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
             javax.swing.SwingUtilities.invokeAndWait(() -> {
-                var panel = new ReviewPanel(ignored -> {});
+                var clicks = new ArrayList<String>();
+                var panel = new ReviewPanel(ignored -> {}, (action, thread) -> clicks.add(action + thread.get("id")));
+                panel.status.setText("");
+                assert !panel.status.isVisible();
                 var pinned = new Pull(JsonParser.parseString(REQUEST.replace("42,", "75,")).getAsJsonObject(), "alice");
                 pinned.pinned = true;
                 var draft = new Pull(JsonParser.parseString(REQUEST.replace("42,", "64,\"draft\":true,")).getAsJsonObject(), "alice");
@@ -141,13 +152,47 @@ final class ServerChecks {
                 assert panel.queue.getModel().getSize() == 1;
                 panel.queue.setSelectedIndex(0);
                 assert !panel.approve.isEnabled();
-                panel.details(d, Presentation.markdown(p.description));
+                panel.details(d, Presentation.markdown(p.description), Presentation.discussion(d.threads()));
+                assert panel.title.getText().equals("Review plan") : panel.title.getText();
+                assert panel.count.getText().equals("1 of 3 assigned") : panel.count.getText();
+                assert panel.number.getText().equals("#42") && panel.people.getComponentCount() == 2;
+                assert panel.reviewers.getText().startsWith("1/2 approved");
+                assert panel.files.selectedFile().equals(d.files().getFirst());
                 assert panel.approve.isEnabled() && panel.preview.isEnabled();
                 assert panel.conversation.getText().contains("plan.md:2") && panel.conversation.getText().contains("Yes");
-                d.threads().getFirst().addProperty("threadResolved", true);
+                panel.setSize(1386, 340);
+                layout(panel);
+                assert panel.search.getWidth() > 90 : panel.search.getSize();
+                assert panel.tabs.getWidth() > 800 && panel.tabs.getHeight() >= 230 : panel.tabs.getSize();
+                panel.setSize(470, 740);
+                layout(panel);
+                assert panel.tabs.getWidth() >= 430 && panel.tabs.getHeight() > 320 : panel.tabs.getSize();
+                panel.order.setSelectedIndex(1);
+                assert panel.selected == d && panel.review.isEnabled();
+                panel.files.setSelectionRow(0);
+                assert !panel.diff.isEnabled() && !panel.preview.isEnabled();
+                panel.files.setSelectionRow(2);
+                assert panel.files.selectedFile().path().equals("plan.md");
+                panel.diff.addActionListener(e -> clicks.add(panel.files.selectedFile().path()));
+                panel.files.getActionMap().get("open").actionPerformed(null);
+                assert clicks.removeFirst().equals("plan.md");
+                panel.files.setSelectionRow(1);
+                var document = (HTMLDocument) panel.conversation.getDocument();
+                var link = document.getIterator(HTML.Tag.A);
+                link.next();
+                var event = new HyperlinkEvent(panel.conversation, HyperlinkEvent.EventType.ACTIVATED, null,
+                    link.getAttributes().getAttribute(HTML.Attribute.HREF).toString(), document.getCharacterElement(link.getStartOffset()));
+                panel.conversation.fireHyperlinkUpdate(event);
+                assert clicks.equals(List.of("diff17")) : clicks;
+                var closed = d.threads().getFirst();
+                closed.addProperty("threadResolved", true);
+                panel.details(d, Presentation.markdown(p.description), Presentation.discussion(d.threads()));
+                panel.conversation.fireHyperlinkUpdate(event);
+                assert clicks.size() == 1;
                 panel.resolved.doClick();
+                assert panel.conversation.getText().contains("Yes") && !panel.conversation.getText().contains("resolve/");
                 panel.resolved.doClick();
-                assert panel.threads.getModel().getSize() == 0 && !panel.reply.isEnabled();
+                assert panel.conversation.getText().contains("All threads resolved") && !panel.conversation.getText().contains("href=");
                 panel.search.setText("non-matching");
                 assert panel.selected == null && !panel.comment.isEnabled() && !panel.approve.isEnabled();
                 panel.search.setText("");

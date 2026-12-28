@@ -2,6 +2,7 @@ package reviews;
 
 import com.google.gson.JsonObject;
 import com.intellij.credentialStore.*;
+import com.intellij.icons.AllIcons;
 import com.intellij.diff.*;
 import com.intellij.diff.requests.SimpleDiffRequest;
 import com.intellij.diff.util.*;
@@ -45,13 +46,14 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private final Project project;
         private final ToolWindow window;
         private final PropertiesComponent prefs = PropertiesComponent.getInstance();
-        private final ReviewPanel ui = new ReviewPanel(this::select);
+        private final ReviewPanel ui = new ReviewPanel(this::select, this::threadAction);
         private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
         private final javax.swing.Timer timer;
         private final Set<String> seen = new HashSet<>();
         private String host = "", scope = "", account = "";
         private Bitbucket api;
-        private boolean disposed, busy;
+        private boolean disposed, busy, alerts;
+        private String notice = "";
         private int selection;
         private Future<?> loading;
 
@@ -59,12 +61,24 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             this.project = project;
             this.window = window;
             timer = new javax.swing.Timer(600_000, e -> {
-                if (api != null && !busy && (ui.alerts.isSelected() || window.isVisible())) refresh();
+                if (api != null && !busy && (alerts || window.isVisible())) refresh();
             });
-            ui.connect.addActionListener(e -> configure());
-            ui.refresh.addActionListener(e -> refresh());
-            ui.alerts.setSelected(prefs.getBoolean(PREFIX + "alerts", false));
-            ui.alerts.addActionListener(e -> prefs.setValue(PREFIX + "alerts", ui.alerts.isSelected()));
+            alerts = prefs.getBoolean(PREFIX + "alerts", false);
+            window.setTitleActions(List.of(new DumbAwareAction("Refresh reviews", null, AllIcons.Actions.Refresh) {
+                @Override public void actionPerformed(@NotNull AnActionEvent e) { refresh(); }
+            }));
+            window.setAdditionalGearActions(new DefaultActionGroup(
+                new DumbAwareAction("Account…") {
+                    @Override public void actionPerformed(@NotNull AnActionEvent e) { if (!busy) configure(); }
+                },
+                new ToggleAction("Alerts") {
+                    @Override public boolean isSelected(@NotNull AnActionEvent e) { return alerts; }
+                    @Override public void setSelected(@NotNull AnActionEvent e, boolean value) {
+                        alerts = value;
+                        prefs.setValue(PREFIX + "alerts", value);
+                    }
+                    @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.EDT; }
+                }));
             ui.pin.addActionListener(e -> {
                 var p = ui.queue.getSelectedValue();
                 p.pinned = !p.pinned;
@@ -77,6 +91,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 prefs.setValue(scope + "seen." + p.key, p.reviewed ? p.snapshot() : null);
                 ui.mark.setText(p.reviewed ? "Return to queue" : "Mark reviewed");
                 ui.render(false);
+                updateTitle();
             });
             ui.open.addActionListener(e -> BrowserUtil.browse(host + link(ui.queue.getSelectedValue())));
             ui.copy.addActionListener(e -> CopyPasteManager.getInstance()
@@ -85,18 +100,19 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             ui.needs.addActionListener(e -> vote(ui.needs.getText(),
                 "NEEDS_WORK".equals(str(ui.selected.pull().mine, "status")) ? "UNAPPROVED" : "NEEDS_WORK"));
             ui.comment.addActionListener(e -> compose(null, null, 0, ""));
-            ui.reply.addActionListener(e -> compose(ui.threads.getSelectedValue(), null, 0, ""));
-            ui.inline.addActionListener(e -> compose(null, ui.files.getSelectedValue(), 0, ""));
-            ui.resolve.addActionListener(e -> {
+            ui.inline.addActionListener(e -> compose(null, ui.files.selectedFile(), 0, ""));
+            ui.preview.addActionListener(e -> view(ui.files.selectedFile(), true, 0, false));
+            ui.diff.addActionListener(e -> view(ui.files.selectedFile(), false, 0, false));
+        }
+
+        private void threadAction(String action, JsonObject thread) {
+            if ("reply".equals(action)) compose(thread, null, 0, "");
+            else if ("resolve".equals(action)) {
                 var p = ui.selected.pull();
-                var thread = ui.threads.getSelectedValue();
                 if (confirm("Resolve thread #" + str(thread, "id"), p))
                     submit(() -> { api.resolve(p, thread); return null; });
-            });
-            ui.preview.addActionListener(e -> view(ui.files.getSelectedValue(), true, 0, false));
-            ui.diff.addActionListener(e -> view(ui.files.getSelectedValue(), false, 0, false));
-            ui.jump.addActionListener(e -> {
-                var anchor = object(ui.threads.getSelectedValue(), "anchor");
+            } else if ("diff".equals(action)) {
+                var anchor = object(thread, "anchor");
                 for (var c : ui.selected.files()) {
                     if (c.path().equals(str(anchor, "path"))) {
                         view(c, false, number(anchor, "line"), "FROM".equals(str(anchor, "fileType")));
@@ -104,12 +120,10 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                     }
                 }
                 ui.status.setText("This thread refers to a file outside the current changes.");
-            });
+            }
         }
 
-
         void start() {
-            ui.refresh.setEnabled(false);
             host = prefs.getValue(PREFIX + "host", "");
             if (!host.isBlank()) connect(host, null);
             timer.start();
@@ -125,7 +139,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private void configure() {
             var url = new JTextField(host, 38);
             var password = new JPasswordField(38);
-            var form = new Object[]{"Bitbucket Data Center URL (https://…)", url, "Personal HTTP access token", password,
+            var form = new Object[]{label(account), "Bitbucket Data Center URL (https://…)", url, "Personal HTTP access token", password,
                 "Stored in Rider Password Safe for this server. Leave blank to use a saved token."};
             if (JOptionPane.showConfirmDialog(ui, form, "Bitbucket account", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
@@ -139,7 +153,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         }
 
         private void connect(String server, char[] supplied) {
-            lock(true);
+            busy = true;
             ui.status.setText("Opening Bitbucket account…");
             background(() -> {
                 var credentials = new CredentialAttributes("Bitbucket Reviews — " + Bitbucket.server(server));
@@ -157,7 +171,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 return existing == null ? null : existing.getPasswordAsString();
             }, token -> {
                 if (token == null || token.isBlank()) {
-                    lock(false);
+                    busy = false;
                     ui.status.setText("No saved token for this server. Open Account to enter one.");
                     return;
                 }
@@ -165,45 +179,50 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 api = new Bitbucket(server, token);
                 host = server;
                 prefs.setValue(PREFIX + "host", host);
-                account = "";
+                account = notice = "";
+                window.setTitle("");
                 seen.clear();
                 ui.display(List.of());
-                lock(false);
+                busy = false;
                 refresh();
             }, this::failed);
         }
 
-        private void lock(boolean value) {
-            busy = value;
-            ui.connect.setEnabled(!value);
-            ui.refresh.setEnabled(!value && api != null);
-        }
-
         private void refresh() {
             if (busy) return;
-            lock(true);
+            if (api == null) { configure(); return; }
+            busy = true;
             ui.status.setText("Refreshing assigned reviews…");
             background(api::inbox, inbox -> {
-                lock(false);
+                busy = false;
                 scope = PREFIX + host + "/" + inbox.user() + "/";
-                account = inbox.user() + "   ·   " + host + (inbox.jiraFailed() ? "   ·   Jira unavailable" : "");
-                int due = 0;
+                account = inbox.user() + "   ·   " + host;
+                notice = inbox.jiraFailed() ? "Jira unavailable" : "";
                 for (var p : inbox.pulls()) {
                     p.pinned = prefs.getBoolean(scope + "pin." + p.key);
                     String mark = scope + "seen." + p.key;
                     p.reviewed = p.snapshot().equals(prefs.getValue(mark));
                     if (!p.reviewed) prefs.unsetValue(mark);
-                    if (urgent(p)) due++;
-                    if (ui.alerts.isSelected() && !p.draft && !p.reviewed) {
+                    if (alerts && !p.draft && !p.reviewed) {
                         if (urgent(p)) notifyOnce(p, "Due for review", p.due.toString());
                         if (p.newCommits) notifyOnce(p, "New commits", p.head);
                         if (p.lastCandidate && "Build passed".equals(p.build)) notifyOnce(p, "Last reviewer", p.head);
                     }
                 }
-                window.setTitle(due > 0 ? due + " due" : "");
-                ui.status.setText(account);
                 ui.display(inbox.pulls());
+                updateTitle();
             }, this::failed);
+        }
+
+        private void updateTitle() {
+            int pending = 0, overdue = 0;
+            for (var p : ui.pulls()) {
+                if (p.pending()) {
+                    pending++;
+                    if (p.due != null && p.due.isBefore(java.time.LocalDate.now())) overdue++;
+                }
+            }
+            window.setTitle(pending + " pending" + (overdue == 0 ? "" : "  ·  " + overdue + " overdue"));
         }
 
         private void notifyOnce(Pull p, String event, String revision) {
@@ -218,22 +237,21 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             int ticket = ++selection;
             if (loading != null) loading.cancel(true);
             if (p == null) {
-                ui.status.setText(account);
+                ui.status.setText(notice);
                 return;
             }
             ui.status.setText("Loading " + p.key + "…");
             var client = api;
-            record Overview(Details data, String html) {}
+            record Overview(Details data, String html, List<String> messages) {}
             loading = background(() -> {
                 var d = client.details(p);
                 String source = d.pull().description;
                 String body = markdown(source.isEmpty() ? "No description" : source);
-                String reviewers = org.jsoup.nodes.Entities.escape(d.pull().participants());
-                return new Overview(d, body.replace("<body>", "<body><p>" + reviewers + "</p><hr>"));
+                return new Overview(d, body, discussion(d.threads()));
             }, result -> {
                 if (selection != ticket) return;
-                ui.details(result.data, result.html);
-                ui.status.setText(account + "    ·    " + p.key + "    ·    " + p.head);
+                ui.details(result.data, result.html, result.messages);
+                ui.status.setText(notice);
             }, error -> { if (selection == ticket) showError(error); });
         }
 
@@ -288,9 +306,9 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
 
         private void submit(Callable<Void> operation) {
             if (busy) return;
-            lock(true);
+            busy = true;
             ui.status.setText("Sending review to Bitbucket…");
-            background(operation, ignored -> { lock(false); refresh(); }, this::failed);
+            background(operation, ignored -> { busy = false; refresh(); }, this::failed);
         }
 
         private void view(Change file, boolean preview, int line, boolean left) {
@@ -305,10 +323,10 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 return new Content(pair, html);
             }, result -> {
                 if (ticket != selection) return;
-                ui.status.setText(account);
+                ui.status.setText(notice);
                 if (preview) {
-                    var pane = new JEditorPane("text/html", result.html);
-                    pane.setEditable(false);
+                    var pane = ReviewPanel.reader();
+                    pane.setText(result.html);
                     pane.setCaretPosition(0);
                     var scroll = new JScrollPane(pane);
                     scroll.setPreferredSize(new Dimension(820, 560));
@@ -366,7 +384,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         }
 
         private void failed(Exception e) {
-            lock(false);
+            busy = false;
             showError(e);
         }
 

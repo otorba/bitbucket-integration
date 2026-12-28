@@ -159,13 +159,9 @@ final class Bitbucket implements AutoCloseable {
         return current;
     }
 
-    record Change(String type, String path, String oldPath) {
-        @Override public String toString() {
-            return type + "   " + (path.equals(oldPath) ? "" : oldPath + " → ") + path;
-        }
-    }
+    record Change(String type, String path, String oldPath) {}
 
-    record Details(Pull pull, String from, String to, List<Change> files, List<JsonObject> threads, String commits, String build) {}
+    record Details(Pull pull, String from, String to, List<Change> files, List<JsonObject> threads, List<String> commits, String build) {}
     record FilePair(String before, String after) {}
 
     Details details(Pull p) throws IOException, InterruptedException {
@@ -196,15 +192,14 @@ final class Bitbucket implements AutoCloseable {
                 threads.putIfAbsent(comment.get("id").getAsLong(), comment);
             }
         });
-        var commits = new StringBuilder();
+        var commits = new ArrayList<String>();
         pages(url + "/commits", page -> {
             for (var item : array(page, "values")) {
                 var c = item.getAsJsonObject();
-                commits.append(str(c, "displayId")).append("   ").append(str(object(c, "author"), "name"))
-                    .append("\n").append(str(c, "message")).append("\n\n");
+                commits.add(str(c, "displayId") + "   " + str(object(c, "author"), "name") + "\n" + str(c, "message"));
             }
         });
-        return new Details(current, hashes[0], hashes[1], files, new ArrayList<>(threads.values()), commits.toString(), build(p));
+        return new Details(current, hashes[0], hashes[1], files, new ArrayList<>(threads.values()), commits, build(p));
     }
 
     FilePair file(Details d, Change change) throws IOException, InterruptedException {

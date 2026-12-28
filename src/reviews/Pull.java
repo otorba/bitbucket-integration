@@ -41,7 +41,7 @@ final class Pull {
         issue = match.find() ? match.group() : "";
         var props = object(data, "properties");
         tasks = number(props, "openTaskCount");
-        var people = array(data, "reviewers");
+        var people = participants();
         reviewers = people.size();
         JsonObject self = null;
         int yes = 0;
@@ -73,14 +73,9 @@ final class Pull {
         return head + "/" + number(props, "commentCount") + "/" + (tasks + number(props, "resolvedTaskCount"));
     }
 
-    String participants() {
-        var result = new StringJoiner("   •   ");
-        for (var entry : array(data, "reviewers")) {
-            var r = entry.getAsJsonObject();
-            result.add(user(r) + " · " + str(r, "status").toLowerCase(Locale.ROOT).replace('_', ' '));
-        }
-        return result.toString();
-    }
+    JsonArray participants() { return array(data, "reviewers"); }
+
+    boolean pending() { return !approved && !reviewed && !draft; }
 
     long age() {
         return Duration.between(Instant.ofEpochMilli(data.get("createdDate").getAsLong()), Instant.now()).toDays();

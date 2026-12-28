@@ -5,6 +5,7 @@ import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor;
 import org.intellij.markdown.html.HtmlGenerator;
 import org.intellij.markdown.parser.MarkdownParser;
 import org.jsoup.Jsoup;
+import static org.jsoup.nodes.Entities.escape;
 import org.jsoup.safety.Safelist;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
@@ -17,22 +18,25 @@ final class Presentation {
         "em", "strong", "del", "b", "i", "s", "hr", "ul", "ol", "li", "table", "tr", "td", "th", "thead", "tbody");
 
     static String markdown(String source) {
+        return "<html><body>" + fragment(source) + "</body></html>";
+    }
+
+    private static String fragment(String source) {
         var flavor = new GFMFlavourDescriptor();
         var tree = new MarkdownParser(flavor, false, () -> {}).buildMarkdownTreeFromString(source);
         var html = new HtmlGenerator(source, tree, flavor, false)
             .generateHtml(new HtmlGenerator.DefaultTagRenderer((node, tag, attributes) -> attributes, false));
-        return "<html><body>" + Jsoup.clean(html, SAFE) + "</body></html>";
+        return Jsoup.clean(html, SAFE);
     }
 
     static String due(Pull p) {
         if (p.due == null) return "No deadline";
         long days = ChronoUnit.DAYS.between(LocalDate.now(), p.due);
-        return (days < 0 ? -days + "d overdue" : days == 0 ? "Due today" : days == 1 ? "Tomorrow" : "In " + days + "d")
-            + " · " + p.due;
+        return days < 0 ? -days + "d overdue" : days == 0 ? "Due today" : days == 1 ? "Tomorrow" : "In " + days + "d";
     }
 
     static boolean urgent(Pull p) {
-        return !p.reviewed && !p.draft && !p.approved && p.due != null && !p.due.isAfter(LocalDate.now());
+        return p.pending() && p.due != null && !p.due.isAfter(LocalDate.now());
     }
 
     static String flags(Pull p) {
@@ -58,16 +62,32 @@ final class Presentation {
         return str(anchor, "path") + (anchor.has("line") ? ":" + str(anchor, "line") : "");
     }
 
-    static String discussion(JsonObject thread) {
-        var text = new StringBuilder(location(thread)).append("\n\n");
-        appendComment(text, thread);
-        return text.toString();
+    // Only the controls added here can create links. Markdown and metadata are untrusted.
+    static List<String> discussion(List<JsonObject> threads) {
+        var result = new ArrayList<String>(threads.size());
+        for (var thread : threads) {
+            var html = new StringBuilder();
+            int index = result.size();
+            String path = location(thread);
+            if (!path.isBlank()) html.append("<p><code>").append(escape(path)).append("</code></p>");
+            appendComment(html, thread);
+            html.append("<p><a href='reply/").append(index).append("'>Reply</a>");
+            if (!path.isBlank()) html.append(" &nbsp; <a href='diff/").append(index).append("'>Show in diff</a>");
+            if (!settled(thread)) html.append(" &nbsp; <a href='resolve/").append(index).append("'>Resolve</a>");
+            else html.append(" &nbsp; Resolved");
+            result.add(html.append("</p>").toString());
+        }
+        return result;
     }
 
-    private static void appendComment(StringBuilder text, JsonObject comment) {
-        text.append(str(object(comment, "author"), "displayName"));
-        if ("BLOCKER".equals(str(comment, "severity"))) text.append("   •   Task");
-        text.append("\n").append(str(comment, "text")).append("\n\n");
-        for (var reply : array(comment, "comments")) appendComment(text, reply.getAsJsonObject());
+    private static void appendComment(StringBuilder html, JsonObject comment) {
+        html.append("<p><b>").append(escape(str(object(comment, "author"), "displayName"))).append("</b>");
+        if ("BLOCKER".equals(str(comment, "severity"))) html.append(" &nbsp; Task");
+        html.append("</p>").append(fragment(str(comment, "text")));
+        for (var reply : array(comment, "comments")) {
+            html.append("<blockquote>");
+            appendComment(html, reply.getAsJsonObject());
+            html.append("</blockquote>");
+        }
     }
 }

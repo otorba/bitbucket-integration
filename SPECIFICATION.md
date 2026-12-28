@@ -12,6 +12,8 @@ Let a reviewer find assigned Bitbucket Data Center pull requests across reposito
 * Parse numeric dates and English and Russian month names. Prefer dates close to a deadline label. Avoid unrelated dates in code blocks. If several dates have no label, leave the deadline blank.
 * Optional reminders cover due work, commits since the last server review and requests waiting only on the current reviewer with a passing build. Refresh in the background without interrupting the editor.
 
+Keep the queue near one third of the bottom dock. Stack it above the review in a narrow side dock. Put search and filters above the queue and sorting and visible counts below it. Keep pending and overdue counts independent of active filters. Reserve the status line for connection, progress and errors.
+
 ## Server profiles
 
 The HTTPS URL comes from the user's account settings. Store the personal token in Rider Password Safe, scoped to that server. A project cannot supply the destination or override authentication. The [local profile format](README.md#optional-server-profiles) controls target grouping, priority order and Jira QA checks. Only use the matching profile, and keep the inbox usable when Jira is unavailable.
@@ -21,6 +23,8 @@ The HTTPS URL comes from the user's account settings. Store the personal token i
 Use the effective comparison hashes from the PR changes response. The current target branch may have advanced since the merge base. For a rename, use the old path at the base and the new path at the source tip. For an addition or deletion, leave the absent side empty. Read each side from its own repository.
 
 Show description, changes, commits and discussions. Present a native Rider diff and a sanitized Markdown preview. Hide resolved threads by default and let the reviewer expand them. A response for a previous selection must never replace the current review.
+
+Keep the title, branch direction, build, approval count and open tasks visible across tabs. Show individual reviewers on demand. Put the description first in Overview. Group files by directory, support Enter and double-click for diffs, and display comments with indented replies and actions attached to the originating thread. Only plugin-created links may trigger thread actions.
 
 ## Responding
 
