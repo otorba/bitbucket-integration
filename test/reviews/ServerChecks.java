@@ -118,6 +118,15 @@ final class ServerChecks {
             """.formatted(end == rangeSize, end, values);
     }
 
+    private void checkCount(Bitbucket api, Pull p, int expected, int requests) throws Exception {
+        int start = calls.size();
+        int count = api.countSinceReview(p);
+        var reads = calls.subList(start, calls.size());
+        assert count == expected : "Expected " + expected + " files in queue, got " + count;
+        assert reads.size() == requests && reads.stream().allMatch(call -> call.startsWith("GET ") &&
+            (call.contains("/commits?") || call.contains("/changes?"))) : "Queue count loaded extra data: " + reads;
+    }
+
     private void mergedTarget(Bitbucket api, Pull p) throws Exception {
         String unchanged = """
             {"type":"MODIFY","path":{"toString":"logic.cs"},"contentId":"logic"},
@@ -132,6 +141,7 @@ final class ServerChecks {
             {"fromHash":"mergebase","toHash":"head","isLastPage":true,"values":[%s,
                 {"type":"MODIFY","path":{"toString":"popup.cs"},"contentId":"popup"}]}
             """.formatted(unchanged);
+        checkCount(api, p, 1, 3);
         var full = api.details(p);
         assert full.files().size() == 5;
         int before = calls.size();
@@ -150,11 +160,13 @@ final class ServerChecks {
                 {"type":"MODIFY","path":{"toString":"reverted.cs"},"contentId":"first"}]}
             """;
         var pages = new ArrayList<Integer>();
+        checkCount(api, p, 1, 4);
         var reverted = api.sinceReview(api.details(p), pages::add);
         assert pages.equals(List.of(1, 5)) && reverted.files().size() == 1
             && reverted.files().getFirst().path().equals("reverted.cs") : "Incomplete review comparison";
         reviewedPage = nextReviewedPage;
         nextReviewedPage = null;
+        checkCount(api, p, 0, 3);
         assert api.sinceReview(api.details(p), ignored -> {}).files().isEmpty() : "Target-only merge";
         current = REQUEST.replace("\"lastReviewedCommit\":\"old\"", "\"lastReviewedCommit\":\"newer\"");
         try { api.sinceReview(full, ignored -> {}); throw new AssertionError("Used an obsolete review"); }
@@ -174,6 +186,7 @@ final class ServerChecks {
                 {"type":"MOVE","srcPath":{"toString":"start"},"path":{"toString":"end"},"contentId":"same"},
                 {"type":"MODIFY","path":{"toString":"conflict"},"contentId":"resolution"}]}
             """;
+        checkCount(api, p, 5, 3);
         var revised = api.sinceReview(api.details(p), ignored -> {});
         assert revised.files().stream().map(f -> f.type() + " " + f.oldPath() + " " + f.path()).toList()
             .equals(List.of("MOVE middle end", "MODIFY conflict conflict", "DELETE temp temp",
@@ -190,6 +203,7 @@ final class ServerChecks {
                 {"type":"MODIFY","path":{"toString":"b"},"contentId":"b"},
                 {"type":"MODIFY","path":{"toString":"script"},"contentId":"script","executable":true}]}
             """;
+        checkCount(api, p, 2, 3);
         var renamed = api.sinceReview(api.details(p), ignored -> {});
         assert renamed.files().size() == 2 && renamed.files().getFirst().type().equals("MOVE")
             && renamed.files().getLast().path().equals("script") : "Incorrect rename or mode change: " + renamed.files();
@@ -298,6 +312,7 @@ final class ServerChecks {
             jira = "{\"errors\":[{}]}";
             var fallback = api.inbox();
             assert fallback.jiraFailed() && fallback.pulls().getFirst().qa.equals("QA unknown");
+            checkCount(api, p, 1, 2);
             mergedTarget(api, p);
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
@@ -316,6 +331,7 @@ final class ServerChecks {
             assert !ReviewDiff.matches(incremental, Pull.object(Bitbucket.commentBody("previous", false, null,
                 d.files().getFirst(), 2, "REMOVED"), "anchor"));
             rangeSize = 1201;
+            checkCount(api, p, rangeSize, 4);
             counts.clear();
             var largeRange = api.sinceReview(d, counts::add);
             assert counts.equals(List.of(450, 900, 1201)) : "Excess range requests for 1201 files: " + counts;
@@ -323,6 +339,8 @@ final class ServerChecks {
             for (int i = 0; i < rangeSize; i++) assert largeRange.files().get(i).path().equals("file-" + i);
             rangeSize = 0;
             rangeBase = "wrong";
+            try { api.countSinceReview(p); throw new AssertionError("Counted a mismatched range"); }
+            catch (IllegalStateException expected) { assert expected.getMessage().contains("revision"); }
             try { api.sinceReview(d, counts::add); throw new AssertionError("Server ignored range base"); }
             catch (IllegalStateException expected) { assert expected.getMessage().contains("revision"); }
             rangeBase = "old";

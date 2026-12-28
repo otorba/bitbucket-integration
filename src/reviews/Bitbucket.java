@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static reviews.Pull.*;
@@ -81,12 +82,19 @@ final class Bitbucket implements AutoCloseable {
     }
 
     private void pages(String path, int limit, Consumer<JsonObject> accept) throws IOException, InterruptedException {
+        pagesWhile(path, limit, page -> {
+            accept.accept(page);
+            return true;
+        });
+    }
+
+    private void pagesWhile(String path, int limit, Predicate<JsonObject> more) throws IOException, InterruptedException {
         String query = path + (path.contains("?") ? "&" : "?") + "limit=" + limit + "&start=";
         int start = 0;
         while (true) {
             var page = get(query + start).getAsJsonObject();
             if (!page.has("values")) throw new IOException("Missing Bitbucket page");
-            accept.accept(page);
+            if (!more.test(page)) return;
             if (page.has("isLastPage") && page.get("isLastPage").getAsBoolean()) return;
             int next = number(page, "nextPageStart");
             if (next <= start) throw new IOException("Incomplete Bitbucket page. Open in browser.");
@@ -197,21 +205,37 @@ final class Bitbucket implements AutoCloseable {
             }
         });
         var commits = new ArrayList<String>();
-        // Prove the path back to the review is linear using the PR commit pages already needed by the UI.
-        String[] ancestor = {current.head};
-        pages(url + "/commits", 100, page -> {
+        boolean linear = commits(current, commits);
+        var files = new ArrayList<Change>();
+        String from = fullChanges(current, files, current.newCommits && !linear);
+        return new Details(current, from, current.head, files, new ArrayList<>(threads.values()), commits, build(p), linear);
+    }
+
+    // With no messages requested, stop as soon as the first-parent chain reaches a review or a merge.
+    private boolean commits(Pull p, List<String> messages) throws IOException, InterruptedException {
+        String[] ancestor = {p.head};
+        pagesWhile(API + link(p) + "/commits", 100, page -> {
             for (var item : array(page, "values")) {
                 var c = item.getAsJsonObject();
-                if (!current.lastReviewed.isEmpty() && !current.lastReviewed.equals(ancestor[0])
-                        && ancestor[0].equals(str(c, "id"))) {
+                if (p.newCommits && !p.lastReviewed.equals(ancestor[0]) && ancestor[0].equals(str(c, "id"))) {
                     var parents = array(c, "parents");
                     ancestor[0] = parents.size() == 1 ? str(parents.get(0).getAsJsonObject(), "id") : "";
+                    if (messages == null && (ancestor[0].isEmpty() || p.lastReviewed.equals(ancestor[0]))) return false;
                 }
-                commits.add(str(c, "displayId") + "   " + str(object(c, "author"), "name") + "\n" + str(c, "message"));
+                if (messages != null)
+                    messages.add(str(c, "displayId") + "   " + str(object(c, "author"), "name") + "\n" + str(c, "message"));
             }
+            return true;
         });
-        return changes(current, "", new ArrayList<>(threads.values()), commits, build(p), count -> {},
-            !current.lastReviewed.isEmpty() && current.lastReviewed.equals(ancestor[0]));
+        return !p.lastReviewed.isEmpty() && p.lastReviewed.equals(ancestor[0]);
+    }
+
+    // Queue counts use the dashboard revisions and discard all temporary comparison data.
+    int countSinceReview(Pull p) throws IOException, InterruptedException {
+        if (commits(p, null)) return rangeFiles(p, null, ignored -> {});
+        var files = new ArrayList<Change>();
+        String base = fullChanges(p, files, true);
+        return compareReviews(p, base, files, null, ignored -> {});
     }
 
     Details sinceReview(Details full, IntConsumer progress) throws IOException, InterruptedException {
@@ -221,16 +245,19 @@ final class Bitbucket implements AutoCloseable {
             throw new IllegalStateException("Your last review changed. Refresh first.");
         if (!current.newCommits)
             return new Details(current, current.head, current.head, List.of(), full.threads, full.commits, full.build, true);
-        if (full.linearSinceReview)
-            return changes(current, current.lastReviewed, full.threads, full.commits, full.build, progress, true);
-        return compareReviews(current, full, progress);
+        var files = new ArrayList<Change>();
+        if (full.linearSinceReview) rangeFiles(current, files, progress);
+        else compareReviews(current, full.from, full.files, files, progress);
+        return new Details(current, current.lastReviewed, current.head, files, full.threads, full.commits, full.build,
+            full.linearSinceReview);
     }
 
-    private Details compareReviews(Pull p, Details full, IntConsumer progress) throws IOException, InterruptedException {
+    private int compareReviews(Pull p, String base, List<Change> current, List<Change> files, IntConsumer progress)
+        throws IOException, InterruptedException {
         // Both immutable revisions are in the source repo, including the effective base of a fork PR.
         // Comparing the reviewed tip against that base excludes files inherited from the target.
         String url = API + repository(p.repository("fromRef")) + "/compare/changes?from=" + encode(p.lastReviewed)
-            + "&to=" + encode(full.from);
+            + "&to=" + encode(base);
         var previous = new LinkedHashMap<String, Change>();
         var moves = new HashMap<String, String>();
         var additions = new HashMap<String, String>();
@@ -249,7 +276,7 @@ final class Bitbucket implements AutoCloseable {
         // Match only unique, identical blobs whose original path is no longer in the PR.
         var destinations = new HashMap<String, String>();
         if (!additions.isEmpty()) {
-            for (var file : full.files) {
+            for (var file : current) {
                 var old = previous.get(file.path);
                 if (old != null) additions.remove(old.contentId, old.path);
                 if (file.type.equals("ADD") && additions.containsKey(file.contentId))
@@ -257,8 +284,8 @@ final class Bitbucket implements AutoCloseable {
             }
         }
 
-        var files = new ArrayList<Change>();
-        for (var file : full.files) {
+        int count = 0;
+        for (var file : current) {
             var old = previous.remove(file.path);
             if (old == null) {
                 String origin = file.origin();
@@ -268,6 +295,8 @@ final class Bitbucket implements AutoCloseable {
                 old = previous.remove(key);
             }
             if (old != null && file.sameFile(old)) continue;
+            count++;
+            if (files == null) continue;
             String type = file.type;
             String before = file.oldPath;
             String after = file.path;
@@ -279,6 +308,7 @@ final class Bitbucket implements AutoCloseable {
             }
             files.add(new Change(type, after, before, p.lastReviewed, p.head, "", false));
         }
+        if (files == null) return count + previous.size();
         // A reverted change disappears from the current PR but still needs to be reviewed.
         for (var old : previous.values()) {
             String type = switch (old.type) {
@@ -288,14 +318,29 @@ final class Bitbucket implements AutoCloseable {
             };
             files.add(new Change(type, old.origin(), old.path, p.lastReviewed, p.head, "", false));
         }
-        return new Details(p, p.lastReviewed, p.head, files, full.threads, full.commits, full.build, false);
+        return files.size();
     }
 
-    private Details changes(Pull p, String since, List<JsonObject> threads, List<String> commits, String build, IntConsumer progress,
-                            boolean linearSinceReview)
-        throws IOException, InterruptedException {
+    private String fullChanges(Pull p, List<Change> files, boolean compareContent) throws IOException, InterruptedException {
+        return changePages(p, "", values -> {
+            for (var item : values) files.add(Change.read(item.getAsJsonObject(), "", p.head, compareContent));
+        });
+    }
+
+    private int rangeFiles(Pull p, List<Change> files, IntConsumer progress) throws IOException, InterruptedException {
+        int[] count = {0};
+        changePages(p, p.lastReviewed, values -> {
+            if (files != null) {
+                for (var item : values) files.add(Change.read(item.getAsJsonObject(), p.lastReviewed, p.head, false));
+            }
+            count[0] += values.size();
+            progress.accept(count[0]);
+        });
+        return count[0];
+    }
+
+    private String changePages(Pull p, String since, Consumer<JsonArray> consume) throws IOException, InterruptedException {
         String url = API + link(p);
-        var files = new ArrayList<Change>();
         String[] base = new String[1];
         String range = since.isEmpty() ? "" : "?changeScope=RANGE&sinceId=" + encode(since) + "&untilId=" + encode(p.head);
         pages(url + "/changes" + range, 500, page -> {
@@ -304,11 +349,9 @@ final class Bitbucket implements AutoCloseable {
                 || base[0] != null && !from.equals(base[0]))
                 throw new IllegalStateException("Changes no longer match the selected revision. Refresh.");
             base[0] = from;
-            for (var item : array(page, "values"))
-                files.add(Change.read(item.getAsJsonObject(), since, p.head, p.newCommits && !linearSinceReview));
-            progress.accept(files.size());
+            consume.accept(array(page, "values"));
         });
-        return new Details(p, base[0], p.head, files, threads, commits, build, linearSinceReview);
+        return base[0];
     }
 
     FilePair file(Details d, Change change) throws IOException, InterruptedException {
