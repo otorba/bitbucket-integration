@@ -1,33 +1,50 @@
 package reviews;
 
-import com.intellij.ui.JBColor;
-import com.intellij.util.ui.JBUI;
+import com.intellij.icons.AllIcons;
+import com.intellij.ui.*;
 import javax.swing.*;
 import javax.swing.tree.*;
-import java.awt.*;
 import java.awt.event.*;
-import java.util.HashMap;
-import java.util.List;
-import static reviews.Bitbucket.Change;
+import java.util.*;
+import static reviews.Bitbucket.*;
 
-final class ChangedFiles extends JTree {
+final class ChangedFiles extends CheckboxTreeBase {
+    final JButton next = new JButton("Next unreviewed");
+    private final Map<Change, CheckedTreeNode> nodes = new LinkedHashMap<>();
+    private final Set<String> reviewed = new HashSet<>();
+
     ChangedFiles(JButton diff, JButton preview, JButton inline) {
+        super(new FileRenderer(), new CheckedTreeNode(), new CheckPolicy(false, false, false, false));
         setRootVisible(false);
         setShowsRootHandles(true);
         setRowHeight(0);
-        setToggleClickCount(2);
-        setCellRenderer(new FileRenderer());
         getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         addTreeSelectionListener(e -> {
             var file = selectedFile();
             diff.setEnabled(file != null);
             inline.setEnabled(file != null);
             preview.setEnabled(file != null && file.path().matches("(?i).*\\.(md|markdown)$"));
+            updateNext();
         });
-        addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e) &&
-                    getPathForLocation(e.getX(), e.getY()) != null) diff.doClick();
+        addCheckboxTreeListener(new CheckboxTreeListener() {
+            @Override public void nodeStateChanged(CheckedTreeNode node) {
+                if (node.getUserObject() instanceof Change file) {
+                    if (node.isChecked()) reviewed.add(file.path());
+                    else reviewed.remove(file.path());
+                    updateNext();
+                    firePropertyChange("fileReviewed", null, file);
+                }
+            }
+
+            @Override public void mouseDoubleClicked(CheckedTreeNode node) {
+                if (node.getUserObject() instanceof Change) diff.doClick();
+            }
+        });
+        next.addActionListener(e -> {
+            var file = nextAfter(selectedFile());
+            if (file != null) {
+                select(file);
+                diff.doClick();
             }
         });
         getInputMap().put(KeyStroke.getKeyStroke("ENTER"), "open");
@@ -41,50 +58,104 @@ final class ChangedFiles extends JTree {
         });
     }
 
+    private void updateNext() {
+        next.setEnabled(hasNext(selectedFile()));
+        next.setToolTipText(reviewed.size() + " of " + nodes.size() + " files reviewed locally");
+    }
+
     Change selectedFile() {
-        var node = (DefaultMutableTreeNode) getLastSelectedPathComponent();
+        var node = (CheckedTreeNode) getLastSelectedPathComponent();
         return node != null && node.getUserObject() instanceof Change file ? file : null;
     }
 
-    void display(List<Change> files) {
-        var root = new DefaultMutableTreeNode();
-        var folders = new HashMap<String, DefaultMutableTreeNode>();
-        for (var file : files) {
-            int slash = file.path().lastIndexOf('/');
-            var parent = slash < 0 ? root : folders.computeIfAbsent(file.path().substring(0, slash), path -> {
-                var folder = new DefaultMutableTreeNode(path);
-                root.add(folder);
-                return folder;
-            });
-            parent.add(new DefaultMutableTreeNode(file, false));
-        }
-        setModel(new DefaultTreeModel(root));
-        for (int i = 0; i < getRowCount(); i++) expandRow(i);
-        if (!files.isEmpty()) setSelectionPath(new TreePath(root.getFirstLeaf().getPath()));
+    void select(Change file) {
+        var path = new TreePath(nodes.get(file).getPath());
+        setSelectionPath(path);
+        if (isShowing()) scrollPathToVisible(path);
     }
 
-    private static final class FileRenderer extends DefaultTreeCellRenderer {
-        FileRenderer() {
-            putClientProperty("html.disable", true);
-            setBorder(JBUI.Borders.empty(3, 0));
-        }
+    boolean reviewed(Change file) { return reviewed.contains(file.path()); }
 
-        @Override public Component getTreeCellRendererComponent(JTree tree, Object node, boolean selected,
+    void setReviewed(Change file, boolean value) { setNodeState(nodes.get(file), value); }
+
+    boolean hasNext(Change current) {
+        return nodes.size() - reviewed.size() > (current != null && !reviewed(current) ? 1 : 0);
+    }
+
+    Change nextAfter(Change current) {
+        Change first = null;
+        boolean after = false;
+        for (var file : nodes.keySet()) {
+            if (file.equals(current)) after = true;
+            else if (!reviewed(file)) {
+                if (after) return file;
+                if (first == null) first = file;
+            }
+        }
+        return first;
+    }
+
+    private static String revision(Details d) { return d.from() + ".." + d.to(); }
+
+    List<String> snapshot(Details d) {
+        var values = new ArrayList<String>(reviewed.size() + 1);
+        values.add(revision(d));
+        values.addAll(reviewed);
+        return values;
+    }
+
+    void display(Details d, List<String> saved) {
+        nodes.clear();
+        reviewed.clear();
+        var root = new CheckedTreeNode();
+        var folders = new HashMap<String, CheckedTreeNode>();
+        if (d != null) {
+            var paths = saved != null && !saved.isEmpty() && revision(d).equals(saved.getFirst())
+                ? new HashSet<>(saved.subList(1, saved.size())) : Set.<String>of();
+            for (var file : d.files()) {
+                int slash = file.path().lastIndexOf('/');
+                var parent = slash < 0 ? root : folders.computeIfAbsent(file.path().substring(0, slash), path -> {
+                    var folder = new CheckedTreeNode(path);
+                    folder.setEnabled(false);
+                    root.add(folder);
+                    return folder;
+                });
+                var node = new CheckedTreeNode(file);
+                node.setChecked(paths.contains(file.path()));
+                if (node.isChecked()) reviewed.add(file.path());
+                parent.add(node);
+            }
+        }
+        setModel(new DefaultTreeModel(root));
+        for (int i = 0; i < getRowCount(); i++) {
+            var node = (CheckedTreeNode) getPathForRow(i).getLastPathComponent();
+            if (node.getUserObject() instanceof Change file) nodes.put(file, node);
+            else expandRow(i);
+        }
+        if (!nodes.isEmpty()) select(nodes.keySet().iterator().next());
+        updateNext();
+    }
+
+    private static final class FileRenderer extends CheckboxTreeCellRendererBase {
+        @Override public void customizeRenderer(JTree tree, Object node, boolean selected,
                 boolean expanded, boolean leaf, int row, boolean focus) {
-            var value = ((DefaultMutableTreeNode) node).getUserObject();
-            super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, focus);
-            setBackgroundNonSelectionColor(tree.getBackground());
+            var value = ((CheckedTreeNode) node).getUserObject();
+            var text = getTextRenderer();
+            getThreeStateCheckBox().setVisible(value instanceof Change);
             if (value instanceof Change file) {
-                String name = file.path().substring(file.path().lastIndexOf('/') + 1);
-                String from = file.oldPath().equals(file.path()) ? "" : "   ← " + file.oldPath();
-                setText(name + from + "     " + file.type());
-                if (!selected) setForeground(switch (file.type()) {
+                var color = switch (file.type()) {
                     case "ADD" -> ReviewPanel.GREEN;
                     case "DELETE" -> ReviewPanel.RED;
                     default -> JBColor.namedColor("Link.activeForeground", new JBColor(0x2359A1, 0x7FB4FF));
-                });
+                };
+                text.append(file.path().substring(file.path().lastIndexOf('/') + 1),
+                    new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, color));
+                if (!file.oldPath().equals(file.path())) text.append("   ← " + file.oldPath(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
+                text.append("    " + file.type(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
+            } else if (value instanceof String path) {
+                text.setIcon(AllIcons.Nodes.Folder);
+                text.append(path);
             }
-            return this;
         }
     }
 }

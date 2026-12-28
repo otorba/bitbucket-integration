@@ -102,6 +102,13 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             ui.comment.addActionListener(e -> compose(null, null, 0, ""));
             ui.inline.addActionListener(e -> compose(null, ui.files.selectedFile(), 0, ""));
             ui.preview.addActionListener(e -> view(ui.files.selectedFile(), true, 0, false));
+            ui.files.addPropertyChangeListener("fileReviewed", e -> {
+                var d = ui.selected;
+                var values = ui.files.snapshot(d);
+                var key = scope + "files." + d.pull().key;
+                if (values.size() == 1) prefs.unsetValue(key);
+                else prefs.setList(key, values);
+            });
             ui.diff.addActionListener(e -> view(ui.files.selectedFile(), false, 0, false));
         }
 
@@ -250,7 +257,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 return new Overview(d, body, discussion(d.threads()));
             }, result -> {
                 if (selection != ticket) return;
-                ui.details(result.data, result.html, result.messages);
+                ui.details(result.data, result.html, result.messages, prefs.getList(scope + "files." + p.key));
                 ui.status.setText(notice);
             }, error -> { if (selection == ticket) showError(error); });
         }

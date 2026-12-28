@@ -116,8 +116,9 @@ final class ReviewPanel extends JPanel {
         commits.setWrapStyleWord(true);
         commits.setMargin(JBUI.insets(8, 12));
         tabs.addTab("Overview", scroll(description));
-        var fileActions = new JPanel(new GridLayout(1, 3, JBUI.scale(4), 0));
+        var fileActions = new JPanel(new GridLayout(1, 4, JBUI.scale(4), 0));
         fileActions.add(diff);
+        fileActions.add(files.next);
         fileActions.add(preview);
         fileActions.add(inline);
         var fileBar = Box.createHorizontalBox();
@@ -243,12 +244,12 @@ final class ReviewPanel extends JPanel {
         reviewers.setVisible(false);
         description.setText("");
         commits.setText("");
-        files.display(List.of());
+        files.display(null, null);
         messages = List.of();
         conversation.setText("");
     }
 
-    void details(Details d, String html, List<String> messages) {
+    void details(Details d, String html, List<String> messages, List<String> saved) {
         selected = d;
         this.messages = messages;
         var p = d.pull();
@@ -280,7 +281,7 @@ final class ReviewPanel extends JPanel {
         commits.setText(String.join("\n\n", d.commits()));
         tabs.setTitleAt(3, "Commits (" + d.commits().size() + ")");
         commits.setCaretPosition(0);
-        files.display(d.files());
+        files.display(d, saved);
         tabs.setTitleAt(1, "Changes (" + d.files().size() + ")");
         showThreads();
         approve.setText(p.approved ? "Unapprove" : "Approve");
