@@ -232,17 +232,41 @@ final class Bitbucket implements AutoCloseable {
         String url = API + repository(p.repository("fromRef")) + "/compare/changes?from=" + encode(p.lastReviewed)
             + "&to=" + encode(full.from);
         var previous = new LinkedHashMap<String, Change>();
+        var moves = new HashMap<String, String>();
+        var additions = new HashMap<String, String>();
         pages(url, 500, page -> {
             for (var item : array(page, "values")) {
                 var old = Change.read(item.getAsJsonObject(), "", p.lastReviewed, true);
-                previous.put(old.origin(), old);
+                previous.put(old.path, old);
+                if (old.type.equals("MOVE")) moves.put(old.oldPath, old.path);
+                if (old.type.equals("ADD") && !old.contentId.isEmpty())
+                    additions.merge(old.contentId, old.path, (a, b) -> "");
             }
             progress.accept(previous.size());
         });
 
+        // An added file renamed after review appears as two ADDs against the target.
+        // Match only unique, identical blobs whose original path is no longer in the PR.
+        var destinations = new HashMap<String, String>();
+        if (!additions.isEmpty()) {
+            for (var file : full.files) {
+                var old = previous.get(file.path);
+                if (old != null) additions.remove(old.contentId, old.path);
+                if (file.type.equals("ADD") && additions.containsKey(file.contentId))
+                    destinations.merge(file.contentId, file.path, (a, b) -> "");
+            }
+        }
+
         var files = new ArrayList<Change>();
         for (var file : full.files) {
-            var old = previous.remove(file.origin());
+            var old = previous.remove(file.path);
+            if (old == null) {
+                String origin = file.origin();
+                String key = moves.getOrDefault(origin, origin);
+                if (file.path.equals(destinations.get(file.contentId)))
+                    key = additions.getOrDefault(file.contentId, key);
+                old = previous.remove(key);
+            }
             if (old != null && file.sameFile(old)) continue;
             String type = file.type;
             String before = file.oldPath;

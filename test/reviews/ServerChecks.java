@@ -78,7 +78,8 @@ final class ServerChecks {
         else if (path.contains("/changes?") && path.contains("changeScope=RANGE") &&
                  path.contains("sinceId=old") && path.contains("untilId=head")) response = rangePage(path);
         else if (path.contains("/changes?")) response = fullPage;
-        else if (path.endsWith("/DEV/repos/fork/raw/old.md?at=old")) response = "last reviewed";
+        else if (path.endsWith("/DEV/repos/fork/raw/old.md?at=old"))
+            response = reviewedPage == null ? "last reviewed" : "after";
         else if (path.endsWith("/DEMO/repos/repo/raw/old.md?at=mergebase")) response = "before";
         else if (path.endsWith("/DEV/repos/fork/raw/doc/new%20%231.md?at=head")) response = "after";
         else if (path.endsWith("/DEV/repos/fork/raw/plan.md?at=head")) response = "# Plan";
@@ -161,6 +162,27 @@ final class ServerChecks {
         assert revised.files().stream().map(f -> f.type() + " " + f.oldPath() + " " + f.path()).toList()
             .equals(List.of("MOVE middle end", "MODIFY conflict conflict", "DELETE temp temp",
                 "ADD restore restore", "MODIFY undo undo")) : revised.files();
+        reviewedPage = """
+            {"isLastPage":true,"values":[
+                {"type":"ADD","path":{"toString":"old.md"},"contentId":"renamed"},
+                {"type":"MOVE","srcPath":{"toString":"a"},"path":{"toString":"b"},"contentId":"b"},
+                {"type":"MODIFY","path":{"toString":"script"},"contentId":"script","executable":false}]}
+            """;
+        fullPage = """
+            {"fromHash":"mergebase","toHash":"head","isLastPage":true,"values":[
+                {"type":"ADD","path":{"toString":"doc/new #1.md"},"contentId":"renamed"},
+                {"type":"MODIFY","path":{"toString":"b"},"contentId":"b"},
+                {"type":"MODIFY","path":{"toString":"script"},"contentId":"script","executable":true}]}
+            """;
+        var renamed = api.sinceReview(api.details(p), ignored -> {});
+        assert renamed.files().size() == 2 && renamed.files().getFirst().type().equals("MOVE")
+            && renamed.files().getLast().path().equals("script") : "Incorrect rename or mode change: " + renamed.files();
+        var moved = renamed.files().getFirst();
+        assert moved.oldPath().equals("old.md") && moved.path().equals("doc/new #1.md");
+        assert api.file(renamed, moved).equals(new Bitbucket.FilePair("after", "after"));
+        var anchor = Pull.object(Bitbucket.commentBody("range", false, null, moved, 1, "REMOVED"), "anchor");
+        assert Pull.str(anchor, "srcPath").equals("old.md") && Pull.str(anchor, "path").equals(moved.path());
+        assert Pull.str(anchor, "fromHash").equals("old") && Pull.str(anchor, "toHash").equals("head");
         reviewedPage = null;
         fullPage = CHANGE;
     }
