@@ -233,9 +233,18 @@ final class Bitbucket implements AutoCloseable {
 
     void comment(Pull p, String text, boolean task, JsonObject parent, Change file, int line, String type)
         throws IOException, InterruptedException {
-        var body = new JsonObject();
-        body.addProperty("text", text);
+        write(p, "POST", "/comments", commentBody(text, task, parent, file, line, type));
+    }
+
+    static void message(JsonObject body, String text, boolean task) {
+        body.addProperty("text", text.strip());
         if (task) body.addProperty("severity", "BLOCKER");
+        else body.remove("severity");
+    }
+
+    static JsonObject commentBody(String text, boolean task, JsonObject parent, Change file, int line, String type) {
+        var body = new JsonObject();
+        message(body, text, task);
         if (parent != null) {
             var reply = new JsonObject();
             reply.add("id", parent.get("id"));
@@ -252,7 +261,7 @@ final class Bitbucket implements AutoCloseable {
             }
             body.add("anchor", anchor);
         }
-        write(p, "POST", "/comments", body);
+        return body;
     }
 
     void resolve(Pull p, JsonObject thread) throws IOException, InterruptedException {

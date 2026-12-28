@@ -138,6 +138,27 @@ final class ServerChecks {
             assert fallback.jiraFailed() && fallback.pulls().getFirst().qa.equals("QA unknown");
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
+            var storage = new com.intellij.ide.util.AppPropertyService();
+            var drafts = new Drafts(storage, "server/alice/", p);
+            int beforeDraft = calls.size();
+            drafts.add(Bitbucket.commentBody("Draft one", true, null, d.files().getFirst(), 7, "REMOVED"));
+            drafts.add(Bitbucket.commentBody("Reply", false, d.threads().getFirst(), null, 0, ""));
+            var reopened = new Drafts(storage, "server/alice/", p);
+            assert reopened.entries().size() == 2 : "Expected two drafts after reopening, got " + reopened.entries().size();
+            assert new Drafts(storage, "server/bob/", p).entries().isEmpty();
+            var other = new Pull(JsonParser.parseString(REQUEST.replace("42,", "75,")).getAsJsonObject(), "alice");
+            assert new Drafts(storage, "server/alice/", other).entries().isEmpty();
+            var firstDraft = reopened.entries().getFirst();
+            assert firstDraft.target().contains("doc/new #1.md:7") && firstDraft.task();
+            assert reopened.entries().getLast().target().contains("#17");
+            reopened.edit(0, "Updated", false);
+            var edited = reopened.entries().getFirst();
+            assert edited.text().equals("Updated") && !edited.task() && edited.target().equals(firstDraft.target());
+            reopened.remove(1);
+            assert new Drafts(storage, "server/alice/", p).entries().equals(List.of(edited));
+            try { drafts.remove(0); throw new AssertionError("Overwrote newer drafts"); }
+            catch (IllegalStateException expected) { assert expected.getMessage().contains("changed"); }
+            assert calls.size() == beforeDraft : "Draft operations contacted Bitbucket";
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 var clicks = new ArrayList<String>();
                 var loads = new ArrayList<Pull>();
@@ -154,6 +175,12 @@ final class ServerChecks {
                 panel.queue.setSelectedIndex(0);
                 assert !panel.approve.isEnabled();
                 panel.details(d, Presentation.markdown(p.description), Presentation.discussion(d.threads()), null);
+                assert panel.tabs.indexOfTab("My drafts (0)") >= 0
+                    : "No local draft queue on a loaded review, tabs: " + panel.tabs.getTabCount();
+                panel.showDrafts(reopened);
+                assert panel.tabs.indexOfTab("My drafts (1)") >= 0;
+                assert panel.drafts.preview.getText().contains("Updated") && panel.drafts.edit.isEnabled();
+                assert panel.drafts.discard.isEnabled();
                 assert panel.title.getText().equals("Review plan") : panel.title.getText();
                 assert panel.count.getText().equals("1 of 3 assigned") : panel.count.getText();
                 assert panel.number.getText().equals("#42") && panel.people.getComponentCount() == 2;
@@ -241,6 +268,7 @@ final class ServerChecks {
                 assert panel.selected == null && !panel.approve.isEnabled() && !panel.preview.isEnabled()
                     : "Stale controls for " + panel.number.getText() + " after selecting #" + pinned.id;
                 assert panel.number.getText().equals("#75");
+                assert panel.drafts.preview.getText().isEmpty() && !panel.drafts.edit.isEnabled();
                 reader.fireHyperlinkUpdate(replyEvent);
                 assert clicks.size() == 1;
                 panel.queue.setValueIsAdjusting(false);

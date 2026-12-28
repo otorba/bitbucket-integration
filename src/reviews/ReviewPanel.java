@@ -48,6 +48,7 @@ final class ReviewPanel extends JPanel {
     final JLabel build = label(""), tasks = label("");
     final JEditorPane description = reader(), conversation = reader();
     final JTextArea commits = new JTextArea();
+    final DraftPanel drafts = new DraftPanel();
     final JTabbedPane tabs = new JBTabbedPane();
     final JPopupMenu actions = new JPopupMenu(), people = new JPopupMenu();
     private final JPanel header = new JPanel(new BorderLayout());
@@ -130,6 +131,7 @@ final class ReviewPanel extends JPanel {
         tabs.addTab("Changes", withBar(scroll(files), fileBar));
         tabs.addTab("Discussion", withBar(scroll(conversation), resolved));
         tabs.addTab("Commits", scroll(commits));
+        tabs.addTab("My drafts (0)", drafts);
         resolved.addActionListener(e -> showThreads());
         bindThreadLinks(conversation, null);
         empty.setHorizontalAlignment(SwingConstants.CENTER);
@@ -227,6 +229,7 @@ final class ReviewPanel extends JPanel {
 
     private void clear() {
         selected = null;
+        showDrafts(null);
         for (var b : List.of(pin, review, mark, copy, open, approve, needs, comment, diff, preview, inline))
             b.setEnabled(false);
         actions.setVisible(false);
@@ -244,6 +247,12 @@ final class ReviewPanel extends JPanel {
         files.display(null, null);
         messages = List.of();
         conversation.setText("");
+    }
+
+    void showDrafts(Drafts store) {
+        var entries = store == null ? List.<Drafts.Entry>of() : store.entries();
+        drafts.display(entries);
+        tabs.setTitleAt(tabs.indexOfComponent(drafts), "My drafts (" + entries.size() + ")");
     }
 
     void details(Details d, String html, List<String> messages, List<String> saved) {

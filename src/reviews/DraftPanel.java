@@ -1,0 +1,57 @@
+package reviews;
+
+import com.intellij.ui.components.JBList;
+import com.intellij.ui.components.JBScrollPane;
+import com.intellij.util.ui.JBUI;
+import javax.swing.*;
+import java.awt.*;
+import java.util.List;
+
+final class DraftPanel extends JPanel {
+    final JButton add = new JButton("New comment…"), edit = new JButton("Edit…"), discard = new JButton("Discard…");
+    final JBList<Drafts.Entry> list = new JBList<>();
+    final JTextArea preview = new JTextArea();
+    private final JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEADING));
+
+    DraftPanel() {
+        super(new BorderLayout());
+        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        list.getEmptyText().setText("Choose Save draft in any comment form");
+        var renderer = new DefaultListCellRenderer();
+        renderer.putClientProperty("html.disable", true);
+        list.setCellRenderer((source, entry, index, selected, focused) -> {
+            String title = (entry.task() ? "Task  ·  " : "") + entry.target();
+            return renderer.getListCellRendererComponent(source, title, index, selected, focused);
+        });
+        preview.setEditable(false);
+        preview.setLineWrap(true);
+        preview.setWrapStyleWord(true);
+        preview.setMargin(JBUI.insets(8));
+        var split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JBScrollPane(list), new JBScrollPane(preview));
+        split.setResizeWeight(0.38);
+        split.getLeftComponent().setPreferredSize(JBUI.size(210, 100));
+        split.getRightComponent().setPreferredSize(JBUI.size(340, 100));
+        add(split);
+        bar.add(add);
+        bar.add(edit);
+        bar.add(discard);
+        add(bar, BorderLayout.SOUTH);
+        list.addListSelectionListener(e -> selection());
+        selection();
+    }
+
+    void display(List<Drafts.Entry> entries) {
+        int previous = list.getSelectedIndex();
+        list.setListData(entries.toArray(Drafts.Entry[]::new));
+        if (!entries.isEmpty()) list.setSelectedIndex(Math.clamp(previous, 0, entries.size() - 1));
+        selection();
+    }
+
+    private void selection() {
+        var entry = list.getSelectedValue();
+        preview.setText(entry == null ? "" : entry.text());
+        preview.setCaretPosition(0);
+        edit.setEnabled(entry != null);
+        discard.setEnabled(entry != null);
+    }
+}

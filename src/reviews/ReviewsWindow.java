@@ -58,6 +58,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private String notice = "";
         private int selection, fileRequest;
         private ReviewDialog review;
+        private Drafts drafts;
         private Future<?> loading;
 
         Session(Project project, ToolWindow window) {
@@ -102,6 +103,16 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             ui.approve.addActionListener(e -> vote(ui.approve.getText(), ui.selected.pull().approved ? "UNAPPROVED" : "APPROVED"));
             ui.needs.addActionListener(e -> vote(ui.needs.getText(),
                 "NEEDS_WORK".equals(str(ui.selected.pull().mine, "status")) ? "UNAPPROVED" : "NEEDS_WORK"));
+            ui.drafts.add.addActionListener(e -> ui.comment.doClick());
+            ui.drafts.edit.addActionListener(e -> compose(null, null, 0, "", ui.drafts.list.getSelectedIndex()));
+            ui.drafts.discard.addActionListener(e -> {
+                if (busy) return;
+                int index = ui.drafts.list.getSelectedIndex();
+                var store = drafts;
+                if (JOptionPane.showConfirmDialog(ui, label("Discard local draft for " + ui.drafts.list.getSelectedValue().target() + "?"),
+                        "Discard draft", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION && store == drafts)
+                    changeDrafts(() -> store.remove(index));
+            });
             ui.comment.addActionListener(e -> compose(null, null, 0, ""));
             ui.inline.addActionListener(e -> compose(null, ui.files.selectedFile(), 0, ""));
             ui.preview.addActionListener(e -> view(ui.files.selectedFile(), true, 0, false));
@@ -242,6 +253,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         }
 
         private void select(Pull p) {
+            drafts = null;
             int ticket = ++selection;
             if (review != null) review.doCancelAction();
             if (loading != null) loading.cancel(true);
@@ -259,7 +271,9 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 return new Overview(d, body, discussion(d.threads()));
             }, result -> {
                 if (selection != ticket) return;
+                drafts = new Drafts(prefs, scope, result.data.pull());
                 ui.details(result.data, result.html, result.messages, prefs.getList(scope + "files." + p.key));
+                ui.showDrafts(drafts);
                 ui.status.setText(notice);
             }, error -> { if (selection == ticket) showError(error); });
         }
@@ -278,13 +292,32 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 "Confirm Bitbucket action", JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION;
         }
 
+        private void changeDrafts(Runnable edit) {
+            try {
+                edit.run();
+                ui.showDrafts(drafts);
+                if (review != null) review.updateProgress();
+            } catch (IllegalStateException ex) {
+                JOptionPane.showMessageDialog(owner(), label(ex.getMessage()), "Drafts", JOptionPane.WARNING_MESSAGE);
+            }
+        }
+
         private void compose(JsonObject parent, Change file, int line, String type) {
+            compose(parent, file, line, type, -1);
+        }
+
+        private void compose(JsonObject parent, Change file, int line, String type, int index) {
             if (busy) { ui.status.setText("Wait for the current request to finish."); return; }
             var p = ui.selected.pull();
             var text = new JTextArea(8, 58);
             text.setLineWrap(true);
             text.setWrapStyleWord(true);
             var task = new JCheckBox("Blocking task");
+            var existing = index < 0 ? null : ui.drafts.list.getSelectedValue();
+            if (existing != null) {
+                text.setText(existing.text());
+                task.setSelected(existing.task());
+            }
             var number = new JSpinner(new SpinnerNumberModel(line, 0, Integer.MAX_VALUE, 1));
             var side = new JComboBox<>(new String[]{"ADDED", "CONTEXT", "REMOVED"});
             side.setSelectedItem(type.isBlank() && file != null ? switch (file.type()) {
@@ -294,6 +327,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             } : type);
             var form = new ArrayList<Object>();
             form.add(label(p.key + "   " + p.title));
+            if (existing != null) form.add(label(existing.target()));
             if (parent != null) form.add(label("Reply to thread #" + str(parent, "id")));
             if (file != null) {
                 form.add(label(file.path()));
@@ -303,16 +337,20 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }
             form.add(new JScrollPane(text));
             form.add(task);
-            form.add(label("Posts immediately as " + p.me + " on " + host));
-            Object[] choices = {"Post to Bitbucket", "Cancel"};
+            form.add(label("Drafts stay in Rider. Only Post now sends to " + host + " as " + p.me + "."));
+            Object[] choices = existing == null ? new Object[]{"Save draft", "Cancel", "Post now"}
+                : new Object[]{"Save changes", "Cancel"};
             int previous = selection;
-            if (JOptionPane.showOptionDialog(owner(), form.toArray(), "Review comment", JOptionPane.DEFAULT_OPTION,
-                JOptionPane.PLAIN_MESSAGE, null, choices, choices[1]) != 0 || text.getText().isBlank()) return;
+            int choice = JOptionPane.showOptionDialog(owner(), form.toArray(), "Review comment", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+            if (choice < 0 || choice == 1 || text.getText().isBlank()) return;
             String message = text.getText().strip(), kind = String.valueOf(side.getSelectedItem());
             int at = (int) number.getValue();
             boolean blocker = task.isSelected();
             if (previous != selection || busy) { ui.status.setText("Review changed. Comment was not posted."); return; }
-            submit(() -> { api.comment(p, message, blocker, parent, file, at, kind); return null; });
+            if (existing != null) changeDrafts(() -> drafts.edit(index, message, blocker));
+            else if (choice == 0) changeDrafts(() -> drafts.add(commentBody(message, blocker, parent, file, at, kind)));
+            else submit(() -> { api.comment(p, message, blocker, parent, file, at, kind); return null; });
         }
 
         private void submit(Callable<Void> operation) {
@@ -370,6 +408,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             private final DiffRequestPanel panel;
             private final JCheckBox checked = new JCheckBox("Reviewed locally");
             private final JCheckBox resolved = new JCheckBox("Show resolved");
+            private final JButton showDrafts = new JButton();
             private final JButton next = new JButton("Next unreviewed");
             private final JLabel progress = label("");
             private Change file;
@@ -382,6 +421,11 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 panel = DiffManager.getInstance().createRequestPanel(project, getDisposable(), getWindow());
                 resolved.setSelected(ui.resolved.isSelected());
                 resolved.addActionListener(e -> display(file, pair, 0, false));
+                showDrafts.addActionListener(e -> {
+                    doCancelAction();
+                    ui.tabs.setSelectedComponent(ui.drafts);
+                    window.activate(null);
+                });
                 checked.addActionListener(e -> ui.files.setReviewed(file, checked.isSelected()));
                 next.addActionListener(e -> {
                     var target = ui.files.nextAfter(file);
@@ -401,6 +445,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 bar.add(checked);
                 bar.add(Box.createHorizontalStrut(JBUI.scale(12)));
                 bar.add(resolved);
+                bar.add(showDrafts);
                 bar.add(Box.createHorizontalGlue());
                 bar.add(progress);
                 bar.add(Box.createHorizontalStrut(JBUI.scale(12)));
@@ -423,6 +468,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }
 
             private void updateProgress() {
+                showDrafts.setText("My drafts (" + drafts.entries().size() + ")");
                 checked.setSelected(ui.files.reviewed(file));
                 next.setEnabled(ui.files.hasNext(file));
                 progress.setText(ui.files.progress());
