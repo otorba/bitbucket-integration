@@ -11,8 +11,16 @@ import static reviews.Bitbucket.*;
 
 final class ChangedFiles extends CheckboxTreeBase {
     final JButton next = new JButton("Next unreviewed");
-    private final Map<Change, CheckedTreeNode> nodes = new LinkedHashMap<>();
-    private final Set<String> reviewed = new HashSet<>();
+    private static final int EXPAND_ALL_LIMIT = 500;
+    private static final class FileNode extends CheckedTreeNode {
+        int position;
+        FileNode(Change file) { super(file); }
+        Change file() { return (Change) getUserObject(); }
+    }
+
+    private Map<Change, FileNode> nodes = Map.of();
+    private FileNode[] order = new FileNode[0];
+    private final BitSet reviewed = new BitSet();
 
     ChangedFiles(JButton diff, JButton preview, JButton inline) {
         super(new FileRenderer(), new CheckedTreeNode(), new CheckPolicy(false, false, false, false));
@@ -29,11 +37,10 @@ final class ChangedFiles extends CheckboxTreeBase {
         });
         addCheckboxTreeListener(new CheckboxTreeListener() {
             @Override public void nodeStateChanged(CheckedTreeNode node) {
-                if (node.getUserObject() instanceof Change file) {
-                    if (node.isChecked()) reviewed.add(file.path());
-                    else reviewed.remove(file.path());
+                if (node instanceof FileNode leaf) {
+                    reviewed.set(leaf.position, leaf.isChecked());
                     updateNext();
-                    firePropertyChange("fileReviewed", null, file);
+                    firePropertyChange("fileReviewed", null, leaf.file());
                 }
             }
 
@@ -64,7 +71,7 @@ final class ChangedFiles extends CheckboxTreeBase {
         next.setToolTipText(progress());
     }
 
-    String progress() { return reviewed.size() + " of " + nodes.size() + " files reviewed locally"; }
+    String progress() { return reviewed.cardinality() + " of " + nodes.size() + " files reviewed locally"; }
 
     Change selectedFile() {
         var node = (CheckedTreeNode) getLastSelectedPathComponent();
@@ -77,25 +84,19 @@ final class ChangedFiles extends CheckboxTreeBase {
         if (isShowing()) scrollPathToVisible(path);
     }
 
-    boolean reviewed(Change file) { return reviewed.contains(file.path()); }
+    boolean reviewed(Change file) { return nodes.get(file).isChecked(); }
 
     void setReviewed(Change file, boolean value) { setNodeState(nodes.get(file), value); }
 
     boolean hasNext(Change current) {
-        return nodes.size() - reviewed.size() > (current != null && !reviewed(current) ? 1 : 0);
+        return nextAfter(current) != null;
     }
 
     Change nextAfter(Change current) {
-        Change first = null;
-        boolean after = false;
-        for (var file : nodes.keySet()) {
-            if (file.equals(current)) after = true;
-            else if (!reviewed(file)) {
-                if (after) return file;
-                if (first == null) first = file;
-            }
-        }
-        return first;
+        int position = current == null ? -1 : nodes.get(current).position;
+        int next = reviewed.nextClearBit(position + 1);
+        if (next >= order.length) next = reviewed.nextClearBit(0);
+        return next < order.length && next != position ? order[next].file() : null;
     }
 
     private static String revision(Details d) { return d.from() + ".." + d.to(); }
@@ -105,14 +106,17 @@ final class ChangedFiles extends CheckboxTreeBase {
             prefs.setList(key, null);
             return;
         }
-        var values = new ArrayList<String>(reviewed.size() + 1);
+        var values = new ArrayList<String>(reviewed.cardinality() + 1);
         values.add(revision(d));
-        values.addAll(reviewed);
+        for (int i = reviewed.nextSetBit(0); i >= 0; i = reviewed.nextSetBit(i + 1))
+            values.add(order[i].file().path());
         prefs.setList(key, values);
     }
 
     void display(Details d, List<String> saved) {
-        nodes.clear();
+        int size = d == null ? 0 : d.files().size();
+        nodes = HashMap.newHashMap(size);
+        order = new FileNode[size];
         reviewed.clear();
         var root = new CheckedTreeNode();
         var folders = new HashMap<String, CheckedTreeNode>();
@@ -127,19 +131,26 @@ final class ChangedFiles extends CheckboxTreeBase {
                     root.add(folder);
                     return folder;
                 });
-                var node = new CheckedTreeNode(file);
+                var node = new FileNode(file);
                 node.setChecked(paths.contains(file.path()));
-                if (node.isChecked()) reviewed.add(file.path());
+                nodes.put(file, node);
                 parent.add(node);
             }
         }
-        setModel(new DefaultTreeModel(root));
-        for (int i = 0; i < getRowCount(); i++) {
-            var node = (CheckedTreeNode) getPathForRow(i).getLastPathComponent();
-            if (node.getUserObject() instanceof Change file) nodes.put(file, node);
-            else expandRow(i);
+        // A folder can recur on later API pages. Index leaves in tree order, including collapsed folders.
+        int index = 0;
+        for (var children = root.depthFirstEnumeration(); children.hasMoreElements();) {
+            if (children.nextElement() instanceof FileNode node) {
+                node.position = index;
+                if (node.isChecked()) reviewed.set(index);
+                order[index++] = node;
+            }
         }
-        if (!nodes.isEmpty()) select(nodes.keySet().iterator().next());
+        setModel(new DefaultTreeModel(root));
+        if (size <= EXPAND_ALL_LIMIT) {
+            for (var folder : folders.values()) expandPath(new TreePath(folder.getPath()));
+        }
+        if (size > 0) select(order[0].file());
         updateNext();
     }
 

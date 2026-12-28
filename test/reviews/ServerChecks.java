@@ -88,6 +88,38 @@ final class ServerChecks {
         for (var c : view.getComponents()) if (c instanceof java.awt.Container child) layout(child);
     }
 
+    private static void largeComparison(ChangedFiles tree, Bitbucket.Details d) {
+        var files = new ArrayList<Bitbucket.Change>();
+        for (int i = 0; i < 9000; i++) {
+            String path = "folder-" + (i % 300) + "/file-" + i + ".java";
+            files.add(new Bitbucket.Change("MODIFY", path, path, d.from(), d.to()));
+        }
+        var range = new Bitbucket.Details(d.pull(), d.from(), d.to(), files, d.threads(), d.commits(), d.build());
+        var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+        long bytes = bean.getCurrentThreadAllocatedBytes();
+        long start = System.nanoTime();
+        tree.display(range, null);
+        long shown = System.nanoTime();
+        long allocated = bean.getCurrentThreadAllocatedBytes() - bytes;
+        var current = tree.selectedFile();
+        assert current == files.getFirst();
+        for (int folder = 0; folder < 300; folder++) {
+            for (int i = folder; i < files.size(); i += 300) {
+                assert current == files.get(i) : "Lost tree order at " + i;
+                current = tree.nextAfter(current);
+            }
+        }
+        long end = System.nanoTime();
+        System.out.printf(Locale.ROOT, "9,000 files, %d rows, display %.1f ms, %.1f MiB allocated, navigation %.1f ms%n",
+            tree.getRowCount(), (shown - start) / 1e6, allocated / 1048576.0, (end - shown) / 1e6);
+        assert current == files.getFirst();
+        assert tree.getRowCount() <= 330 : "Expanded the entire comparison: " + tree.getRowCount() + " rows";
+        tree.select(files.getLast());
+        assert tree.getMinSelectionRow() >= 0 && tree.selectedFile() == files.getLast();
+        tree.setReviewed(files.getFirst(), true);
+        assert tree.nextAfter(files.getLast()) == files.get(300);
+    }
+
     void run() throws Exception {
         assert Bitbucket.server("https://example.org/stash/").equals("https://example.org/stash");
         for (String invalid : List.of("http://example.org", "https://a@example.org", "https://example.org/?token")) {
@@ -292,6 +324,7 @@ final class ServerChecks {
                 var changed = new Bitbucket.Details(p, "other-base", d.to(), d.files(), d.threads(), d.commits(), d.build());
                 tree.display(changed, saved);
                 assert !tree.reviewed(second) && tree.nextAfter(first) == second;
+                largeComparison(tree, d);
                 tree.display(d, null);
                 var inline = (javax.swing.JScrollPane) panel.inlineThread(d, 0);
                 var reader = (javax.swing.JEditorPane) inline.getViewport().getView();
