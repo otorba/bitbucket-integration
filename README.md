@@ -68,7 +68,9 @@ All example values are fictional. You can list multiple servers. Each profile is
 * QA applies to the listed issue types or issues with a nonempty array in `testRequiredField`. Leave both settings out to display priority alone. A matching status name or ID clears the warning. An optional single-select field can also clear it when its option ID matches. Supply `validationField` and `validationOption` together.
 * An unavailable Jira connection leaves the queue usable. A missing issue on a configured QA target displays **QA unknown**.
 
-## Scope of 0.5.4
+## Scope of 0.5.5
+
+Rider creates the file tree, commit text and discussion view when you first use them. The tab counts are available as soon as the PR finishes loading. Opening a diff from a discussion also prepares the file tree for navigation. Switching PRs cancels obsolete loads and releases the previous review’s documents. Markdown previews download only the displayed revision.
 
 Targets Rider 2026.1 (RD-261). Dates are inferred from the description and should be checked against the author's text.
 
@@ -84,3 +86,9 @@ The shell scripts use the local Rider SDK and bundled JBR on macOS, plus zip, un
 ```
 
 The build compiles Java 21 classes, tests the packaged JAR with a loopback HTTP fixture and headless Swing controls, then writes the ZIP. The smoke script loads classes against Rider's boot libraries and starts a separate headless Rider profile under `build/`. Its test-only starter is excluded from the ZIP. If that profile lacks a license, it reports discovery and skips the in-IDE factory check. Neither script uses a real Bitbucket token or posts live reviews.
+
+### Performance checks
+
+Run `./build.sh` with the same Rider runtime when comparing changes. The synthetic checks report queue layout for 500 rows, Overview with 9,000 files, 80 threads and 1,000 commits, file navigation, comment matching, draft counts, batch previews and bounded HTTP reads. Assertions cover request counts, renderer calls, lazy tab content and the number of candidate threads examined per diff.
+
+Allocation figures cover the measured thread during each operation. They exclude other threads, retained heap and the rest of the IDE. Overview measurements start after network loading and Markdown preparation. Treat elapsed times as diagnostics because they vary with JVM warmup and machine load.
