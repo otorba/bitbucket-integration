@@ -148,7 +148,9 @@ final class ServerChecks {
             assert fallback.jiraFailed() && fallback.pulls().getFirst().qa.equals("QA unknown");
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
-            var since = api.sinceReview(d);
+            var counts = new ArrayList<Integer>();
+            var since = api.sinceReview(d, counts::add);
+            assert counts.equals(List.of(1)) : "No file counts while loading the range: " + counts;
             assert since.from().equals("old") && since.files().size() == 1
                 : "Expected a range from old with one file, got " + since.from() + " with " + since.files().size();
             var incremental = since.files().getFirst();
@@ -161,15 +163,15 @@ final class ServerChecks {
             assert !ReviewDiff.matches(incremental, Pull.object(Bitbucket.commentBody("previous", false, null,
                 d.files().getFirst(), 2, "REMOVED"), "anchor"));
             rangeBase = "wrong";
-            try { api.sinceReview(d); throw new AssertionError("Server ignored range base"); }
+            try { api.sinceReview(d, counts::add); throw new AssertionError("Server ignored range base"); }
             catch (IllegalStateException expected) { assert expected.getMessage().contains("revision"); }
             rangeBase = "old";
             current = REQUEST.replace("\"lastReviewedCommit\":\"old\"", "\"lastReviewedCommit\":\"head\"");
             var caughtUp = api.details(p);
-            assert api.sinceReview(caughtUp).files().isEmpty();
+            assert api.sinceReview(caughtUp, counts::add).files().isEmpty();
             current = REQUEST.replace(",\"lastReviewedCommit\":\"old\"", "");
             var firstReview = api.details(p);
-            try { api.sinceReview(firstReview); throw new AssertionError("Invented previous review"); }
+            try { api.sinceReview(firstReview, counts::add); throw new AssertionError("Invented previous review"); }
             catch (IllegalStateException expected) { assert expected.getMessage().contains("previous"); }
             current = REQUEST;
             var storage = new com.intellij.ide.util.AppPropertyService();
@@ -196,7 +198,9 @@ final class ServerChecks {
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 var clicks = new ArrayList<String>();
                 var loads = new ArrayList<Pull>();
-                var panel = new ReviewPanel(loads::add, (action, thread) -> clicks.add(action + thread.get("id")));
+                var comparisons = new java.util.concurrent.atomic.AtomicInteger();
+                var panel = new ReviewPanel(loads::add, (action, thread) -> clicks.add(action + thread.get("id")),
+                    comparisons::incrementAndGet);
                 panel.status.setText("");
                 assert !panel.status.isVisible();
                 var pinned = new Pull(JsonParser.parseString(REQUEST.replace("42,", "75,")).getAsJsonObject(), "alice");
@@ -218,6 +222,17 @@ final class ServerChecks {
                 assert panel.drafts.submit.getText().equals("Submit review…") && panel.drafts.submit.isEnabled()
                     : "No batch review action for saved comments";
                 assert panel.since.isEnabled() && !panel.since.isSelected();
+                panel.since.doClick();
+                assert panel.since.isEnabled() && panel.comparisonHint.getText().contains("cancel") && !panel.diff.isEnabled()
+                    : "Cannot cancel comparison while loading: " + panel.comparisonHint.getText();
+                panel.loadingChanges(100);
+                assert panel.comparisonHint.getText().contains("100 files");
+                panel.since.doClick();
+                assert !panel.since.isSelected() && comparisons.get() == 2;
+                panel.comparison(d, null);
+                assert panel.diff.isEnabled();
+                panel.since.doClick();
+                assert comparisons.get() == 3;
                 panel.comparison(since, null);
                 assert panel.since.isSelected() && panel.selected == since;
                 assert panel.files.selectedFile().equals(incremental) && !panel.files.next.isEnabled();
@@ -389,7 +404,7 @@ final class ServerChecks {
             assert remaining.entries().size() == 2 && remaining.entries().getFirst().text().equals("unknown")
                 : "Expected only failed and unsent drafts, got " + remaining.entries().size();
             javax.swing.SwingUtilities.invokeAndWait(() -> {
-                var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {});
+                var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
                 panel.showDrafts(remaining);
                 assert !panel.drafts.submit.isEnabled() : "Ambiguous delivery still offers batch submission";
                 assert panel.drafts.preview.getText().contains("Check delivery");

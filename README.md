@@ -27,7 +27,7 @@ Review assigned Bitbucket Data Center PRs across repositories in a Rider tool wi
 
 ## Review changes since your last review
 
-In **Changes**, select **Since my last review** to compare the commit recorded for your Bitbucket reviewer account with the current source tip. The toggle is disabled if Bitbucket has no previous review or the tip is unchanged. The local **Mark reviewed** flag and file checks do not advance this baseline. The **Commits** and **Discussion** tabs still show the full PR.
+In **Changes**, select **Since my last review** to compare the commit recorded for your Bitbucket reviewer account with the current source tip. The comparison includes changes merged from the target branch. For large ranges, Rider shows how many files have loaded. Uncheck the box to cancel and return to the full PR. The toggle is disabled if Bitbucket has no previous review or the tip is unchanged. The local **Mark reviewed** flag and file checks do not advance this baseline. The **Commits** and **Discussion** tabs still show the full PR.
 
 The file list, previews, diffs and new line comments use the selected comparison. The plugin keeps separate file checks for the two comparisons. Switch back to the full PR to find threads anchored to its old side. If the server cannot supply the requested commits, Rider restores the full comparison and shows an error.
 
@@ -64,7 +64,7 @@ All example values are fictional. You can list multiple servers. Each profile is
 * QA applies to the listed issue types or issues with a nonempty array in `testRequiredField`. Leave both settings out to display priority alone. A matching status name or ID clears the warning. An optional single-select field can also clear it when its option ID matches. Supply `validationField` and `validationOption` together.
 * An unavailable Jira connection leaves the queue usable. A missing issue on a configured QA target displays **QA unknown**.
 
-## Scope of 0.5.0
+## Scope of 0.5.1
 
 Targets Rider 2026.1 (RD-261). Dates are inferred from the description and should be checked against the author's text.
 

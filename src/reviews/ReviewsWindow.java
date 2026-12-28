@@ -48,7 +48,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private final Project project;
         private final ToolWindow window;
         private final PropertiesComponent prefs = PropertiesComponent.getInstance();
-        private final ReviewPanel ui = new ReviewPanel(this::select, this::threadAction);
+        private final ReviewPanel ui = new ReviewPanel(this::select, this::threadAction, this::changeComparison);
         private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
         private final javax.swing.Timer timer;
         private final Set<String> seen = new HashSet<>();
@@ -117,7 +117,6 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             ui.comment.addActionListener(e -> compose(null, null, 0, ""));
             ui.inline.addActionListener(e -> compose(null, ui.files.selectedFile(), 0, ""));
             ui.preview.addActionListener(e -> view(ui.files.selectedFile(), true, 0, false));
-            ui.since.addActionListener(e -> changeComparison());
             ui.files.addPropertyChangeListener("fileReviewed", e -> {
                 var d = ui.selected;
                 ui.files.save(prefs, progressKey(d.pull(), d != ui.full), d);
@@ -131,19 +130,18 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
 
         private void changeComparison() {
             if (review != null) review.doCancelAction();
-            fileRequest++;
+            int ticket = ++selection;
             var full = ui.full;
             if (!ui.since.isSelected()) {
+                loading.cancel(true);
                 ui.comparison(full, prefs.getList(progressKey(full.pull(), false)));
                 ui.status.setText(notice);
                 return;
             }
-            ui.since.setEnabled(false);
-            ui.files.display(null, null);
-            ui.comparisonHint.setText("Loading changes…");
-            int ticket = selection;
             var client = api;
-            loading = background(() -> client.sinceReview(full), result -> {
+            loading = background(() -> client.sinceReview(full, count -> onUi(() -> {
+                if (ticket == selection) ui.loadingChanges(count);
+            })), result -> {
                 if (ticket != selection) return;
                 fileRequest++;
                 ui.comparison(result, prefs.getList(progressKey(full.pull(), true)));
@@ -162,7 +160,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 if (confirm("Resolve thread #" + str(thread, "id"), p))
                     submit(() -> { api.resolve(p, thread); return null; });
             } else if ("diff".equals(action)) {
-                if (!ui.since.isEnabled() && ui.since.isSelected()) return;
+                if (ui.since.isSelected() && ui.selected == ui.full) return;
                 var anchor = object(thread, "anchor");
                 for (var c : ui.selected.files()) {
                     if (ReviewDiff.matches(c, anchor)) {
@@ -501,8 +499,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                         view(target, false, 0, false);
                     }
                 });
-                ui.since.addActionListener(e -> changeComparison());
-            ui.files.addPropertyChangeListener("fileReviewed", listener);
+                ui.files.addPropertyChangeListener("fileReviewed", listener);
                 init();
             }
 

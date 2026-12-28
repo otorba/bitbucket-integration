@@ -64,7 +64,7 @@ final class ReviewPanel extends JPanel {
     private final BiConsumer<String, JsonObject> onThread;
     Details selected, full;
 
-    ReviewPanel(Consumer<Pull> select, BiConsumer<String, JsonObject> onThread) {
+    ReviewPanel(Consumer<Pull> select, BiConsumer<String, JsonObject> onThread, Runnable changeComparison) {
         super(new BorderLayout());
         this.select = select;
         this.onThread = onThread;
@@ -132,6 +132,13 @@ final class ReviewPanel extends JPanel {
         fileActions.setMaximumSize(fileActions.getPreferredSize());
         var changes = withBar(scroll(files), fileBar);
         comparisonHint.setForeground(MUTED);
+        since.addActionListener(e -> {
+            if (since.isSelected()) {
+                files.display(null, null);
+                loadingChanges(0);
+            }
+            changeComparison.run();
+        });
         changes.add(row(since, comparisonHint), BorderLayout.NORTH);
         tabs.addTab("Changes", changes);
         tabs.addTab("Discussion", withBar(scroll(conversation), resolved));
@@ -304,6 +311,10 @@ final class ReviewPanel extends JPanel {
         mark.setEnabled(true);
         empty.setVisible(false);
         tabs.setVisible(true);
+    }
+
+    void loadingChanges(int count) {
+        comparisonHint.setText("Loading changes… " + count + " files loaded · Uncheck to cancel");
     }
 
     void comparison(Details d, List<String> saved) {

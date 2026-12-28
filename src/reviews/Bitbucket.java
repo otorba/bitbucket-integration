@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static reviews.Pull.*;
@@ -184,20 +185,20 @@ final class Bitbucket implements AutoCloseable {
                 commits.add(str(c, "displayId") + "   " + str(object(c, "author"), "name") + "\n" + str(c, "message"));
             }
         });
-        return changes(current, "", new ArrayList<>(threads.values()), commits, build(p));
+        return changes(current, "", new ArrayList<>(threads.values()), commits, build(p), count -> {});
     }
 
-    Details sinceReview(Details full) throws IOException, InterruptedException {
+    Details sinceReview(Details full, IntConsumer progress) throws IOException, InterruptedException {
         var current = check(full.pull);
         if (current.lastReviewed.isBlank()) throw new IllegalStateException("No previous Bitbucket review recorded.");
         if (!current.lastReviewed.equals(full.pull.lastReviewed))
             throw new IllegalStateException("Your last review changed. Refresh first.");
         if (!current.newCommits)
             return new Details(current, current.head, current.head, List.of(), full.threads, full.commits, full.build);
-        return changes(current, current.lastReviewed, full.threads, full.commits, full.build);
+        return changes(current, current.lastReviewed, full.threads, full.commits, full.build, progress);
     }
 
-    private Details changes(Pull p, String since, List<JsonObject> threads, List<String> commits, String build)
+    private Details changes(Pull p, String since, List<JsonObject> threads, List<String> commits, String build, IntConsumer progress)
         throws IOException, InterruptedException {
         String url = API + link(p);
         var files = new ArrayList<Change>();
@@ -216,6 +217,7 @@ final class Bitbucket implements AutoCloseable {
                 String old = str(object(c, "srcPath"), "toString");
                 files.add(new Change(str(c, "type"), path, old.isEmpty() ? path : old, since, to));
             }
+            progress.accept(files.size());
         });
         return new Details(p, hashes[0], hashes[1], files, threads, commits, build);
     }
