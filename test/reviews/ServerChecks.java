@@ -262,6 +262,44 @@ final class ServerChecks {
         assert revised.filesSinceReview == null;
     }
 
+    private void visibleCount(Bitbucket api) throws Exception {
+        var changed = new Pull(JsonParser.parseString(REQUEST.replace("UNAPPROVED", "APPROVED")).getAsJsonObject(), "alice");
+        var done = new java.util.concurrent.CountDownLatch(1);
+        var cleanup = new java.util.concurrent.atomic.AtomicReference<Runnable>();
+        int start = calls.size();
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                javax.swing.SwingUtilities.invokeAndWait(() -> {
+                    var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
+                    var loader = new QueueCounts(panel.queue, (pull, callback) -> pool.submit(() -> {
+                        int count = api.countSinceReview(pull);
+                        javax.swing.SwingUtilities.invokeLater(() -> {
+                            callback.accept(count);
+                            done.countDown();
+                        });
+                        return null;
+                    }));
+                    // Mount the production queue alone. Rider's diff tree needs a running IDE application.
+                    var list = new javax.swing.JPanel(new java.awt.BorderLayout());
+                    list.add(javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, panel.queue));
+                    list.setSize(440, 265);
+                    list.addNotify();
+                    cleanup.set(() -> { loader.dispose(); list.removeNotify(); });
+                    panel.display(List.of(changed));
+                    panel.filter.setSelectedItem("New commits");
+                    layout(list);
+                    assert panel.queue.isShowing() && panel.queue.getFirstVisibleIndex() == 0;
+                    assert panel.queue.getSelectedIndex() == -1;
+                });
+                assert done.await(5, java.util.concurrent.TimeUnit.SECONDS) : "Visible queue never loaded a count";
+                assert Presentation.flags(changed).startsWith("1 file since review");
+                assert calls.size() - start == 2 : "Expected just commit and range metadata";
+            } finally {
+                if (cleanup.get() != null) javax.swing.SwingUtilities.invokeAndWait(cleanup.get());
+            }
+        }
+    }
+
     private static void layout(java.awt.Container view) {
         view.doLayout();
         for (var c : view.getComponents()) if (c instanceof java.awt.Container child) layout(child);
@@ -580,6 +618,7 @@ final class ServerChecks {
                 queueCounts(panel, approved, firstReview.pull(), caughtUp.pull(), pinned, draft);
                 System.out.println("Swing queue, filters, discussion, Markdown and selection checks passed");
             });
+            visibleCount(api);
             var move = d.files().getFirst();
             assert api.file(d, move).equals(new Bitbucket.FilePair("before", "after"));
             assert api.file(d, d.files().get(1)).equals(new Bitbucket.FilePair("", "# Plan"));
