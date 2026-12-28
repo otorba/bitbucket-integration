@@ -1,1 +1,62 @@
-# bitbucket-integration
+# Bitbucket Reviews for Rider
+
+Review assigned Bitbucket Data Center PRs across repositories in a Rider tool window. The plugin works independently of Bitbucket Integration Pro and Chrome. [SPECIFICATION.md](SPECIFICATION.md) describes the workflow and acceptance checks.
+
+## Install
+
+1. Build with `./build.sh` or use the local `build/BitbucketReviews.zip`.
+2. In Rider 2026.1, open **Settings → Plugins → ⚙ → Install Plugin from Disk** and choose the ZIP. Restart only if Rider asks.
+3. Open **View → Tool Windows → Bitbucket Reviews** or use Find Action. Open **Account**, enter the HTTPS Bitbucket base URL, then enter your personal HTTP access token. There is no default server. Use a user token that can access your repositories and perform the review actions you need. Rider Password Safe stores the token for that server. A blank token reuses the saved one.
+4. Choose **Refresh**. The account line shows the identity Bitbucket returned. The plugin reads the open reviewer dashboard for that account. It never needs a local checkout.
+
+## Review a PR
+
+* **Awaiting me** shows active assignments and pinned items. Switch to **All assigned**, **Drafts**, **Reviewed** or **Approved** for the other groups. Filter by target, type part of a title, repository, branch, number or author, and sort by deadline or Jira priority.
+* **Pin** keeps an item at the top. **Mark reviewed** is a private local marker. A changed head or a change in comment or task totals clears it on refresh, including changes you made yourself. Bitbucket approvals are separate.
+* **Overview** renders the description and reviewers. **Changes** lists paths with their change types. Double-click or press Enter to see the Rider diff between the effective comparison base and reviewed head. For Markdown, **Preview Markdown** shows the rendered result, or the previous content for a deletion. Remote images, scripts and active links are stripped. **Commits** lists commit messages.
+* **Discussion** hides resolved threads by default. Select a thread to read replies, jump to its current file, reply or resolve. **Comment** posts a general comment. For a file or line, use **File / line comment** or the diff toolbar action. Confirm the path, one-based source line and line type. Use ADDED for new lines, CONTEXT for unchanged lines on the right, REMOVED for deleted lines on the left, or 0 for a file comment. The diff action preselects the line when Rider supplies a matching editor. A blocking task counts toward Bitbucket's task gate.
+* **Post to Bitbucket** publishes immediately. Votes and resolution prompt for confirmation. Each write rechecks the signed-in user, open state, reviewer assignment, source and target commits, draft flag and prior reviewer status. These checks and the write are separate REST requests. Refresh after an ambiguous error before retrying. No automatic merging or branch changes occur.
+* **Alerts** opts into Rider notifications for due reviews, pushes after a review and last-reviewer requests with passing builds. Checks run every ten minutes while the tool window is visible or alerts are enabled, after opening it in a project. Deduplication lasts for that window session.
+
+## Optional server profiles
+
+Without a profile the filter lists full target branch names and the plugin makes no Jira requests. To enable custom grouping or Jira checks, create `~/.config/bitbucket-reviews/servers.json` outside the repository. Use the exact base URL from **Account**, including any context path and omitting the trailing slash. Click **Refresh** after editing. Tokens belong only in Password Safe.
+
+```json
+{
+  "https://code.example.org": {
+    "versionPrefix": "train/",
+    "jira": true,
+    "priorities": ["Urgent", "Critical|High", "Medium", "Low"],
+    "qaTypes": ["Story"],
+    "testedStatuses": ["Accepted", "7"],
+    "testRequiredField": "customfield_12",
+    "validationField": "customfield_34",
+    "validationOption": "8"
+  }
+}
+```
+
+All example values are fictional. You can list multiple servers. Each profile is optional.
+
+* `versionPrefix` groups matching targets by suffix and puts others under **Other**. With the example above, `train/blue` appears as **blue**. The prefix also limits which targets receive QA checks.
+* `jira` enables batched lookups through Bitbucket's Jira integration for issue keys in source branch names. List priority names from highest to lowest, with aliases separated by `|`. The first two ranks receive extra emphasis.
+* QA applies to the listed issue types or issues with a nonempty array in `testRequiredField`. Leave both settings out to display priority alone. A matching status name or ID clears the warning. An optional single-select field can also clear it when its option ID matches. Supply `validationField` and `validationOption` together.
+* An unavailable Jira connection leaves the queue usable. A missing issue on a configured QA target displays **QA unknown**.
+
+## Scope of 0.2.0
+
+Targets Rider 2026.1 (RD-261). Dates are inferred from the description and should be checked against the author's text.
+
+This release focuses on assigned reviews. It omits PR creation, merge, decline, checkout, author readiness tracking, scheduled quiet hours, manually ordered pins, saved custom tabs, draft comment batches and preview-to-source range mapping. File previews require UTF-8 text up to 4 MiB. Open the PR in the browser for binaries, larger files or server-truncated change lists.
+
+## Build and verification
+
+The shell scripts use the local Rider SDK and bundled JBR on macOS, plus zip, unzip and Python 3. Set `RIDER_HOME` to the Rider app's Contents directory if it differs from `~/Applications/Rider.app/Contents`. If the runtime lacks javac, set `JDK_HOME` to a JDK compatible with the installed Rider SDK.
+
+```sh
+./build.sh
+./test/rider-smoke.sh
+```
+
+The build compiles Java 21 classes, tests the packaged JAR with a loopback HTTP fixture and headless Swing controls, then writes the ZIP. The smoke script loads classes against Rider's boot libraries and starts a separate headless Rider profile under `build/`. Its test-only starter is excluded from the ZIP. If that profile lacks a license, it reports discovery and skips the in-IDE factory check. Neither script uses a real Bitbucket token or posts live reviews.

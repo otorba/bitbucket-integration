@@ -1,0 +1,37 @@
+# Bitbucket Reviews for Rider
+
+## Purpose
+
+Let a reviewer find assigned Bitbucket Data Center pull requests across repositories, read the changes and discussion, and respond in Rider without checking out a branch. Keep server connections, credentials and team-specific rules outside the project.
+
+## Inbox
+
+* Use the authenticated user's identity from the Bitbucket REST response. Load every page of open reviewer assignments and check membership against each PR's reviewer list. Include both project and repository in the identifier because PR numbers are local to a repository.
+* Default to pending reviews. Make drafts, approvals, pinned items and locally reviewed PRs discoverable. Keep pins and local markers separate by account and server. Invalidate the marker when the source tip, comment count or task count changes.
+* Show the author, age, target, inferred deadline, build and reviewer status. Support text search, target grouping and sorting by deadline or priority. Pinning takes precedence over sorting.
+* Parse numeric dates and English and Russian month names. Prefer dates close to a deadline label. Avoid unrelated dates in code blocks. If several dates have no label, leave the deadline blank.
+* Optional reminders cover due work, commits since the last server review and requests waiting only on the current reviewer with a passing build. Refresh in the background without interrupting the editor.
+
+## Server profiles
+
+The HTTPS URL comes from the user's account settings. Store the personal token in Rider Password Safe, scoped to that server. A project cannot supply the destination or override authentication. The [local profile format](README.md#optional-server-profiles) controls target grouping, priority order and Jira QA checks. Only use the matching profile, and keep the inbox usable when Jira is unavailable.
+
+## Reading a review
+
+Use the effective comparison hashes from the PR changes response. The current target branch may have advanced since the merge base. For a rename, use the old path at the base and the new path at the source tip. For an addition or deletion, leave the absent side empty. Read each side from its own repository.
+
+Show description, changes, commits and discussions. Present a native Rider diff and a sanitized Markdown preview. Hide resolved threads by default and let the reviewer expand them. A response for a previous selection must never replace the current review.
+
+## Responding
+
+Offer general comments, file and line comments, replies, blocking tasks, thread resolution and review status controls. Confirm each operation before sending it. Recheck account, assignment, open state, draft state, reviewer status and both commits. Stop if anything changed. The read and write are separate REST requests. Do not retry an uncertain submission automatically.
+
+## Acceptance checks
+
+1. A fresh setup has no default server. Jira remains disabled without a matching opt-in profile.
+2. Loading a synthetic inbox across pages excludes unassigned PRs. Verify sorting, filters, QA states and missing Jira responses.
+3. Exercise an addition, a deletion and a rename across repositories. Confirm Markdown rendering strips active and remote content.
+4. Switch PRs and confirm stale controls clear. Simulate a changed head, changed target, changed account and lost assignment. No review operation should reach the fixture in these cases.
+5. Check review payloads only against the loopback fixture. In a live account, verify the inbox, discussion, Markdown and source diffs read-only.
+
+See the [Bitbucket Data Center REST reference](https://developer.atlassian.com/server/bitbucket/rest/v1002/api-group-pull-requests/) for the PR endpoints.
