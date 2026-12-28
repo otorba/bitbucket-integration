@@ -117,11 +117,42 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             ui.comment.addActionListener(e -> compose(null, null, 0, ""));
             ui.inline.addActionListener(e -> compose(null, ui.files.selectedFile(), 0, ""));
             ui.preview.addActionListener(e -> view(ui.files.selectedFile(), true, 0, false));
+            ui.since.addActionListener(e -> changeComparison());
             ui.files.addPropertyChangeListener("fileReviewed", e -> {
                 var d = ui.selected;
-                ui.files.save(prefs, scope + "files." + d.pull().key, d);
+                ui.files.save(prefs, progressKey(d.pull(), d != ui.full), d);
             });
             ui.diff.addActionListener(e -> view(ui.files.selectedFile(), false, 0, false));
+        }
+
+        private String progressKey(Pull p, boolean range) {
+            return scope + (range ? "rangeFiles." : "files.") + p.key;
+        }
+
+        private void changeComparison() {
+            if (review != null) review.doCancelAction();
+            fileRequest++;
+            var full = ui.full;
+            if (!ui.since.isSelected()) {
+                ui.comparison(full, prefs.getList(progressKey(full.pull(), false)));
+                ui.status.setText(notice);
+                return;
+            }
+            ui.since.setEnabled(false);
+            ui.files.display(null, null);
+            ui.comparisonHint.setText("Loading changes…");
+            int ticket = selection;
+            var client = api;
+            loading = background(() -> client.sinceReview(full), result -> {
+                if (ticket != selection) return;
+                fileRequest++;
+                ui.comparison(result, prefs.getList(progressKey(full.pull(), true)));
+                ui.status.setText(notice);
+            }, error -> {
+                if (ticket != selection) return;
+                ui.comparison(full, prefs.getList(progressKey(full.pull(), false)));
+                showError(error);
+            });
         }
 
         private void threadAction(String action, JsonObject thread) {
@@ -131,6 +162,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 if (confirm("Resolve thread #" + str(thread, "id"), p))
                     submit(() -> { api.resolve(p, thread); return null; });
             } else if ("diff".equals(action)) {
+                if (!ui.since.isEnabled() && ui.since.isSelected()) return;
                 var anchor = object(thread, "anchor");
                 for (var c : ui.selected.files()) {
                     if (ReviewDiff.matches(c, anchor)) {
@@ -273,7 +305,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }, result -> {
                 if (selection != ticket) return;
                 drafts = new Drafts(prefs, scope, result.data.pull());
-                ui.details(result.data, result.html, result.messages, prefs.getList(scope + "files." + p.key));
+                ui.details(result.data, result.html, result.messages, prefs.getList(progressKey(p, false)));
                 ui.showDrafts(drafts);
                 ui.status.setText(notice);
             }, error -> { if (selection == ticket) showError(error); });
@@ -469,7 +501,8 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                         view(target, false, 0, false);
                     }
                 });
-                ui.files.addPropertyChangeListener("fileReviewed", listener);
+                ui.since.addActionListener(e -> changeComparison());
+            ui.files.addPropertyChangeListener("fileReviewed", listener);
                 init();
             }
 
@@ -518,7 +551,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 var type = FileTypeManager.getInstance().getFileTypeByFileName(file.path());
                 var before = factory.create(project, contents.before(), type);
                 var after = factory.create(project, contents.after(), type);
-                String title = details.pull().key + "   " + file.path();
+                String title = details.pull().key + (file.since().isEmpty() ? "" : "   ·   Since my last review") + "   " + file.path();
                 setTitle(title);
                 var request = new SimpleDiffRequest(title, before, after,
                     file.oldPath() + "   " + details.from(), file.path() + "   " + details.to());

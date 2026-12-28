@@ -159,7 +159,7 @@ final class Bitbucket implements AutoCloseable {
         return current;
     }
 
-    record Change(String type, String path, String oldPath) {}
+    record Change(String type, String path, String oldPath, String since, String until) {}
 
     record Details(Pull pull, String from, String to, List<Change> files, List<JsonObject> threads, List<String> commits, String build) {}
     record FilePair(String before, String after) {}
@@ -167,22 +167,7 @@ final class Bitbucket implements AutoCloseable {
     Details details(Pull p) throws IOException, InterruptedException {
         var current = check(p);
         String url = API + link(p);
-        var files = new ArrayList<Change>();
         var threads = new LinkedHashMap<Long, JsonObject>();
-        String[] hashes = new String[2];
-        pages(url + "/changes", page -> {
-            String from = str(page, "fromHash"), to = str(page, "toHash");
-            if (from.isEmpty() || !p.head.equals(to) || hashes[0] != null && !from.equals(hashes[0]))
-                throw new IllegalStateException("Changes no longer match the selected revision. Refresh.");
-            hashes[0] = from;
-            hashes[1] = to;
-            for (var item : array(page, "values")) {
-                var c = item.getAsJsonObject();
-                String path = str(object(c, "path"), "toString");
-                String old = str(object(c, "srcPath"), "toString");
-                files.add(new Change(str(c, "type"), path, old.isEmpty() ? path : old));
-            }
-        });
         pages(url + "/activities", page -> {
             for (var item : array(page, "values")) {
                 var a = item.getAsJsonObject();
@@ -199,11 +184,44 @@ final class Bitbucket implements AutoCloseable {
                 commits.add(str(c, "displayId") + "   " + str(object(c, "author"), "name") + "\n" + str(c, "message"));
             }
         });
-        return new Details(current, hashes[0], hashes[1], files, new ArrayList<>(threads.values()), commits, build(p));
+        return changes(current, "", new ArrayList<>(threads.values()), commits, build(p));
+    }
+
+    Details sinceReview(Details full) throws IOException, InterruptedException {
+        var current = check(full.pull);
+        if (current.lastReviewed.isBlank()) throw new IllegalStateException("No previous Bitbucket review recorded.");
+        if (!current.lastReviewed.equals(full.pull.lastReviewed))
+            throw new IllegalStateException("Your last review changed. Refresh first.");
+        if (!current.newCommits)
+            return new Details(current, current.head, current.head, List.of(), full.threads, full.commits, full.build);
+        return changes(current, current.lastReviewed, full.threads, full.commits, full.build);
+    }
+
+    private Details changes(Pull p, String since, List<JsonObject> threads, List<String> commits, String build)
+        throws IOException, InterruptedException {
+        String url = API + link(p);
+        var files = new ArrayList<Change>();
+        String[] hashes = new String[2];
+        String range = since.isEmpty() ? "" : "?changeScope=RANGE&sinceId=" + encode(since) + "&untilId=" + encode(p.head);
+        pages(url + "/changes" + range, page -> {
+            String from = str(page, "fromHash"), to = str(page, "toHash");
+            if (from.isEmpty() || !p.head.equals(to) || !since.isEmpty() && !from.equals(since)
+                || hashes[0] != null && !from.equals(hashes[0]))
+                throw new IllegalStateException("Changes no longer match the selected revision. Refresh.");
+            hashes[0] = from;
+            hashes[1] = to;
+            for (var item : array(page, "values")) {
+                var c = item.getAsJsonObject();
+                String path = str(object(c, "path"), "toString");
+                String old = str(object(c, "srcPath"), "toString");
+                files.add(new Change(str(c, "type"), path, old.isEmpty() ? path : old, since, to));
+            }
+        });
+        return new Details(p, hashes[0], hashes[1], files, threads, commits, build);
     }
 
     FilePair file(Details d, Change change) throws IOException, InterruptedException {
-        return new FilePair(change.type.equals("ADD") ? "" : raw(d.pull, "toRef", change.oldPath, d.from),
+        return new FilePair(change.type.equals("ADD") ? "" : raw(d.pull, change.since.isEmpty() ? "toRef" : "fromRef", change.oldPath, d.from),
             change.type.equals("DELETE") ? "" : raw(d.pull, "fromRef", change.path, d.to));
     }
 
@@ -259,7 +277,12 @@ final class Bitbucket implements AutoCloseable {
             var anchor = new JsonObject();
             anchor.addProperty("path", file.path);
             anchor.addProperty("srcPath", file.oldPath);
-            anchor.addProperty("diffType", "EFFECTIVE");
+            if (file.since.isEmpty()) anchor.addProperty("diffType", "EFFECTIVE");
+            else {
+                anchor.addProperty("diffType", "RANGE");
+                anchor.addProperty("fromHash", file.since);
+                anchor.addProperty("toHash", file.until);
+            }
             anchor.addProperty("fileType", "REMOVED".equals(type) ? "FROM" : "TO");
             if (line > 0) {
                 anchor.addProperty("line", line);

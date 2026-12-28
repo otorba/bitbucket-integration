@@ -38,6 +38,8 @@ final class ReviewPanel extends JPanel {
     final JComboBox<String> filter = new JComboBox<>(new String[]{"Awaiting me", "All assigned", "Drafts", "Reviewed", "Approved"});
     final JComboBox<String> versions = new JComboBox<>(new String[]{"All versions"});
     final JComboBox<String> order = new JComboBox<>(new String[]{"By deadline", "By priority"});
+    final JCheckBox since = new JCheckBox("Since my last review");
+    final JLabel comparisonHint = label("");
     final JCheckBox resolved = new JCheckBox("Show resolved");
     final JBList<Pull> queue = new JBList<>() {
         @Override public boolean getScrollableTracksViewportWidth() { return true; }
@@ -60,7 +62,7 @@ final class ReviewPanel extends JPanel {
     private Pull active;
     private final Consumer<Pull> select;
     private final BiConsumer<String, JsonObject> onThread;
-    Details selected;
+    Details selected, full;
 
     ReviewPanel(Consumer<Pull> select, BiConsumer<String, JsonObject> onThread) {
         super(new BorderLayout());
@@ -128,7 +130,10 @@ final class ReviewPanel extends JPanel {
         fileBar.add(fileActions);
         fileBar.add(Box.createHorizontalGlue());
         fileActions.setMaximumSize(fileActions.getPreferredSize());
-        tabs.addTab("Changes", withBar(scroll(files), fileBar));
+        var changes = withBar(scroll(files), fileBar);
+        comparisonHint.setForeground(MUTED);
+        changes.add(row(since, comparisonHint), BorderLayout.NORTH);
+        tabs.addTab("Changes", changes);
         tabs.addTab("Discussion", withBar(scroll(conversation), resolved));
         tabs.addTab("Commits", scroll(commits));
         tabs.addTab("My drafts (0)", drafts);
@@ -228,7 +233,9 @@ final class ReviewPanel extends JPanel {
     }
 
     private void clear() {
-        selected = null;
+        selected = full = null;
+        since.setSelected(false);
+        since.setEnabled(false);
         showDrafts(null);
         for (var b : List.of(pin, review, mark, copy, open, approve, needs, comment, diff, preview, inline))
             b.setEnabled(false);
@@ -256,7 +263,7 @@ final class ReviewPanel extends JPanel {
     }
 
     void details(Details d, String html, List<String> messages, List<String> saved) {
-        selected = d;
+        full = d;
         this.messages = messages;
         var p = d.pull();
         build.setText(d.build());
@@ -287,8 +294,7 @@ final class ReviewPanel extends JPanel {
         commits.setText(String.join("\n\n", d.commits()));
         tabs.setTitleAt(3, "Commits (" + d.commits().size() + ")");
         commits.setCaretPosition(0);
-        files.display(d, saved);
-        tabs.setTitleAt(1, "Changes (" + d.files().size() + ")");
+        comparison(d, saved);
         showThreads();
         approve.setText(p.approved ? "Unapprove" : "Approve");
         needs.setText("NEEDS_WORK".equals(str(p.mine, "status")) ? "Clear needs work" : "Needs work");
@@ -298,6 +304,22 @@ final class ReviewPanel extends JPanel {
         mark.setEnabled(true);
         empty.setVisible(false);
         tabs.setVisible(true);
+    }
+
+    void comparison(Details d, List<String> saved) {
+        selected = d;
+        since.setSelected(d != full);
+        var p = full.pull();
+        since.setEnabled(p.newCommits);
+        String previous = p.lastReviewed;
+        comparisonHint.setText(previous.isBlank() ? "No previous Bitbucket review" :
+            !p.newCommits ? "No changes since your last review" :
+            d == full ? "Last reviewed at " + previous.substring(0, Math.min(8, previous.length())) :
+            d.files().isEmpty() ? "No file changes" :
+            previous.substring(0, Math.min(8, previous.length())) + " → " + p.head.substring(0, Math.min(8, p.head.length())));
+        comparisonHint.setToolTipText(previous.isBlank() ? null : previous + " → " + p.head);
+        files.display(d, saved);
+        tabs.setTitleAt(1, "Changes (" + d.files().size() + ")");
     }
 
     private void bindThreadLinks(JEditorPane pane, Details owner) {

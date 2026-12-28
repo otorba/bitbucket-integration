@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 final class Pull {
     private static final Pattern ISSUE = Pattern.compile("\\b[A-Z][A-Z0-9]+-\\d+\\b");
     private final JsonObject data;
+    final String lastReviewed;
     final String me, project, repo, source, target, head, base, title, author, description, issue, key;
     final LocalDate due;
     final boolean draft, approved, newCommits, lastCandidate;
@@ -54,8 +55,8 @@ final class Pull {
         approvals = yes;
         mine = self;
         approved = self != null && approved(self);
-        String previous = self == null ? "" : str(self, "lastReviewedCommit");
-        newCommits = !previous.isBlank() && !head.equals(previous);
+        lastReviewed = self == null ? "" : str(self, "lastReviewedCommit");
+        newCommits = !lastReviewed.isBlank() && !head.equals(lastReviewed);
         lastCandidate = !draft && !approved && reviewers > 1 && yes == reviewers - 1 &&
             !"CONFLICTED".equals(str(object(props, "mergeResult"), "outcome"));
     }

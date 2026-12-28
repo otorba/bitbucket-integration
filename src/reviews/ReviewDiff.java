@@ -102,6 +102,10 @@ public final class ReviewDiff extends DiffExtension {
 
     static boolean matches(Change file, JsonObject anchor) {
         if ("true".equals(str(anchor, "orphaned"))) return false;
+        if ("RANGE".equals(str(anchor, "diffType"))) {
+            if (file.since().isEmpty() || !file.since().equals(str(anchor, "fromHash")) ||
+                !file.until().equals(str(anchor, "toHash"))) return false;
+        } else if (!file.since().isEmpty() && side(file, anchor) == Side.LEFT) return false;
         String path = str(anchor, "path");
         return path.equals(file.path()) || side(file, anchor) == Side.LEFT && path.equals(file.oldPath());
     }

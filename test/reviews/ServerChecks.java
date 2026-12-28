@@ -32,6 +32,7 @@ final class ServerChecks {
           "comments":[{"id":18,"text":"Yes","author":{"displayName":"Alice"}}]}}]}
         """;
     private volatile int failAt;
+    private volatile String rangeBase = "old";
     private volatile String current = REQUEST, who = "alice", jira = """
         [{"key":"DEMO-123","fields":{"issuetype":{"name":"Story"},"priority":{"name":"Critical"},"status":{"name":"In progress"}}}]
         """;
@@ -65,7 +66,14 @@ final class ServerChecks {
         else if (path.endsWith("/pull-requests/42")) response = current;
         else if (path.contains("/activities?")) response = THREAD;
         else if (path.contains("/commits?")) response = "{\"values\":[],\"isLastPage\":true}";
+        else if (path.contains("/changes?") && path.contains("changeScope=RANGE") &&
+                 path.contains("sinceId=old") && path.contains("untilId=head"))
+            response = """
+                {"fromHash":"%s","toHash":"head","isLastPage":true,"values":[
+                {"type":"MOVE","path":{"toString":"doc/new #1.md"},"srcPath":{"toString":"old.md"}}]}
+                """.formatted(rangeBase);
         else if (path.contains("/changes?")) response = CHANGE;
+        else if (path.endsWith("/DEV/repos/fork/raw/old.md?at=old")) response = "last reviewed";
         else if (path.endsWith("/DEMO/repos/repo/raw/old.md?at=mergebase")) response = "before";
         else if (path.endsWith("/DEV/repos/fork/raw/doc/new%20%231.md?at=head")) response = "after";
         else if (path.endsWith("/DEV/repos/fork/raw/plan.md?at=head")) response = "# Plan";
@@ -140,6 +148,30 @@ final class ServerChecks {
             assert fallback.jiraFailed() && fallback.pulls().getFirst().qa.equals("QA unknown");
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
+            var since = api.sinceReview(d);
+            assert since.from().equals("old") && since.files().size() == 1
+                : "Expected a range from old with one file, got " + since.from() + " with " + since.files().size();
+            var incremental = since.files().getFirst();
+            assert api.file(since, incremental).equals(new Bitbucket.FilePair("last reviewed", "after"));
+            var rangeBody = Bitbucket.commentBody("range", false, null, incremental, 2, "REMOVED");
+            var rangeAnchor = Pull.object(rangeBody, "anchor");
+            assert Pull.str(rangeAnchor, "diffType").equals("RANGE");
+            assert Pull.str(rangeAnchor, "fromHash").equals("old") && Pull.str(rangeAnchor, "toHash").equals("head");
+            assert ReviewDiff.matches(incremental, rangeAnchor) && !ReviewDiff.matches(d.files().getFirst(), rangeAnchor);
+            assert !ReviewDiff.matches(incremental, Pull.object(Bitbucket.commentBody("previous", false, null,
+                d.files().getFirst(), 2, "REMOVED"), "anchor"));
+            rangeBase = "wrong";
+            try { api.sinceReview(d); throw new AssertionError("Server ignored range base"); }
+            catch (IllegalStateException expected) { assert expected.getMessage().contains("revision"); }
+            rangeBase = "old";
+            current = REQUEST.replace("\"lastReviewedCommit\":\"old\"", "\"lastReviewedCommit\":\"head\"");
+            var caughtUp = api.details(p);
+            assert api.sinceReview(caughtUp).files().isEmpty();
+            current = REQUEST.replace(",\"lastReviewedCommit\":\"old\"", "");
+            var firstReview = api.details(p);
+            try { api.sinceReview(firstReview); throw new AssertionError("Invented previous review"); }
+            catch (IllegalStateException expected) { assert expected.getMessage().contains("previous"); }
+            current = REQUEST;
             var storage = new com.intellij.ide.util.AppPropertyService();
             var drafts = new Drafts(storage, "server/alice/", p);
             int beforeDraft = calls.size();
@@ -185,6 +217,13 @@ final class ServerChecks {
                 assert panel.drafts.discard.isEnabled();
                 assert panel.drafts.submit.getText().equals("Submit review…") && panel.drafts.submit.isEnabled()
                     : "No batch review action for saved comments";
+                assert panel.since.isEnabled() && !panel.since.isSelected();
+                panel.comparison(since, null);
+                assert panel.since.isSelected() && panel.selected == since;
+                assert panel.files.selectedFile().equals(incremental) && !panel.files.next.isEnabled();
+                assert panel.comparisonHint.getText().contains("old");
+                panel.comparison(d, null);
+                assert !panel.since.isSelected() && panel.selected == d && panel.files.next.isEnabled();
                 assert panel.title.getText().equals("Review plan") : panel.title.getText();
                 assert panel.count.getText().equals("1 of 3 assigned") : panel.count.getText();
                 assert panel.number.getText().equals("#42") && panel.people.getComponentCount() == 2;
@@ -280,6 +319,11 @@ final class ServerChecks {
                 panel.search.setText("non-matching");
                 assert panel.selected == null && !panel.comment.isEnabled() && !panel.approve.isEnabled();
                 panel.search.setText("");
+                panel.queue.setSelectedValue(p, false);
+                panel.details(firstReview, "", Presentation.discussion(firstReview.threads()), null);
+                assert !panel.since.isEnabled() && panel.comparisonHint.getText().contains("No previous");
+                panel.details(caughtUp, "", Presentation.discussion(caughtUp.threads()), null);
+                assert !panel.since.isEnabled() && panel.comparisonHint.getText().contains("No changes");
                 panel.filter.setSelectedItem("Drafts");
                 assert panel.queue.getModel().getSize() == 1 && panel.queue.getModel().getElementAt(0) == draft;
                 System.out.println("Swing queue, filters, discussion, Markdown and selection checks passed");

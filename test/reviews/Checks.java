@@ -34,7 +34,7 @@ public class Checks {
         assert ReviewDiff.sourceLine(9, -1, compose);
         assert !ReviewDiff.sourceLine(-1, -1, compose);
         assert anchors.equals(java.util.List.of("CONTEXT:9", "ADDED:1", "REMOVED:10"));
-        var rename = new Bitbucket.Change("MOVE", "new.txt", "old.txt");
+        var rename = new Bitbucket.Change("MOVE", "new.txt", "old.txt", "", "head");
         var anchor = Pull.object(comment, "anchor");
         anchor.addProperty("path", "old.txt");
         assert !ReviewDiff.matches(rename, anchor);
