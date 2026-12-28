@@ -21,7 +21,7 @@ Review assigned Bitbucket Data Center PRs across repositories in a Rider tool wi
 ## Work through a diff
 
 1. Open a file in **Changes**. Check a file in the tree or use **Reviewed locally** in the diff. Rider saves this progress by server, account, PR and comparison hashes. Refreshing the same comparison preserves checks. Changing either revision starts a fresh comparison. These checks never vote or mark the PR reviewed.
-2. **Next unreviewed** in either view skips checked files, wraps at the end and stops when no other unchecked file remains. Opening a file leaves its checkmark alone.
+2. For comparisons over 500 files, only the first selected file’s folder opens automatically. **Next unreviewed** in either view skips checked files, wraps at the end and stops when no other unchecked file remains. Opening a file leaves its checkmark alone.
 3. In the native side-by-side or unified viewer, move over a line number or place the caret to reveal **+**. Click it to open the existing comment form. Verify the proposed source line and line type. **Cancel** discards the form.
 4. Read threads beside the corresponding lines. Use **Show resolved** to include closed ones. File comments appear at the beginning of the file. The **Discussion** tab retains general discussions and threads with obsolete anchors. Selecting another PR or refreshing the queue closes the current comparison. Automatic refresh pauses while the diff is open.
 
@@ -64,7 +64,7 @@ All example values are fictional. You can list multiple servers. Each profile is
 * QA applies to the listed issue types or issues with a nonempty array in `testRequiredField`. Leave both settings out to display priority alone. A matching status name or ID clears the warning. An optional single-select field can also clear it when its option ID matches. Supply `validationField` and `validationOption` together.
 * An unavailable Jira connection leaves the queue usable. A missing issue on a configured QA target displays **QA unknown**.
 
-## Scope of 0.5.1
+## Scope of 0.5.2
 
 Targets Rider 2026.1 (RD-261). Dates are inferred from the description and should be checked against the author's text.
 

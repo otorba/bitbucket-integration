@@ -32,6 +32,7 @@ final class ServerChecks {
           "comments":[{"id":18,"text":"Yes","author":{"displayName":"Alice"}}]}}]}
         """;
     private volatile int failAt;
+    private volatile int rangeSize;
     private volatile String rangeBase = "old";
     private volatile String current = REQUEST, who = "alice", jira = """
         [{"key":"DEMO-123","fields":{"issuetype":{"name":"Story"},"priority":{"name":"Critical"},"status":{"name":"In progress"}}}]
@@ -67,11 +68,7 @@ final class ServerChecks {
         else if (path.contains("/activities?")) response = THREAD;
         else if (path.contains("/commits?")) response = "{\"values\":[],\"isLastPage\":true}";
         else if (path.contains("/changes?") && path.contains("changeScope=RANGE") &&
-                 path.contains("sinceId=old") && path.contains("untilId=head"))
-            response = """
-                {"fromHash":"%s","toHash":"head","isLastPage":true,"values":[
-                {"type":"MOVE","path":{"toString":"doc/new #1.md"},"srcPath":{"toString":"old.md"}}]}
-                """.formatted(rangeBase);
+                 path.contains("sinceId=old") && path.contains("untilId=head")) response = rangePage(path);
         else if (path.contains("/changes?")) response = CHANGE;
         else if (path.endsWith("/DEV/repos/fork/raw/old.md?at=old")) response = "last reviewed";
         else if (path.endsWith("/DEMO/repos/repo/raw/old.md?at=mergebase")) response = "before";
@@ -81,6 +78,29 @@ final class ServerChecks {
         byte[] bytes = response.getBytes(UTF_8);
         exchange.sendResponseHeaders(status, bytes.length);
         try (var out = exchange.getResponseBody()) { out.write(bytes); }
+    }
+
+    private String rangePage(String path) throws IOException {
+        if (rangeSize == 0) return """
+                {"fromHash":"%s","toHash":"head","isLastPage":true,"values":[
+                {"type":"MOVE","path":{"toString":"doc/new #1.md"},"srcPath":{"toString":"old.md"}}]}
+                """.formatted(rangeBase);
+        var query = java.util.regex.Pattern.compile("limit=(\\d+)&start=(\\d+)").matcher(path);
+        if (!query.find()) throw new IOException("Missing pagination");
+        int start = Integer.parseInt(query.group(2));
+        int end = Math.min(rangeSize, start + Math.min(450, Integer.parseInt(query.group(1))));
+        var values = new JsonArray();
+        for (int i = start; i < end; i++) {
+            var item = new JsonObject();
+            item.addProperty("type", "ADD");
+            var file = new JsonObject();
+            file.addProperty("toString", "file-" + i);
+            item.add("path", file);
+            values.add(item);
+        }
+        return """
+            {"fromHash":"old","toHash":"head","isLastPage":%s,"nextPageStart":%d,"values":%s}
+            """.formatted(end == rangeSize, end, values);
     }
 
     private static void layout(java.awt.Container view) {
@@ -194,6 +214,13 @@ final class ServerChecks {
             assert ReviewDiff.matches(incremental, rangeAnchor) && !ReviewDiff.matches(d.files().getFirst(), rangeAnchor);
             assert !ReviewDiff.matches(incremental, Pull.object(Bitbucket.commentBody("previous", false, null,
                 d.files().getFirst(), 2, "REMOVED"), "anchor"));
+            rangeSize = 1201;
+            counts.clear();
+            var largeRange = api.sinceReview(d, counts::add);
+            assert counts.equals(List.of(450, 900, 1201)) : "Excess range requests for 1201 files: " + counts;
+            assert largeRange.files().size() == rangeSize;
+            for (int i = 0; i < rangeSize; i++) assert largeRange.files().get(i).path().equals("file-" + i);
+            rangeSize = 0;
             rangeBase = "wrong";
             try { api.sinceReview(d, counts::add); throw new AssertionError("Server ignored range base"); }
             catch (IllegalStateException expected) { assert expected.getMessage().contains("revision"); }

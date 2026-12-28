@@ -80,10 +80,11 @@ final class Bitbucket implements AutoCloseable {
         return user;
     }
 
-    private void pages(String path, Consumer<JsonObject> accept) throws IOException, InterruptedException {
+    private void pages(String path, int limit, Consumer<JsonObject> accept) throws IOException, InterruptedException {
+        String query = path + (path.contains("?") ? "&" : "?") + "limit=" + limit + "&start=";
         int start = 0;
         while (true) {
-            var page = get(path + (path.contains("?") ? "&" : "?") + "limit=100&start=" + start).getAsJsonObject();
+            var page = get(query + start).getAsJsonObject();
             if (!page.has("values")) throw new IOException("Missing Bitbucket page");
             accept.accept(page);
             if (page.has("isLastPage") && page.get("isLastPage").getAsBoolean()) return;
@@ -100,7 +101,7 @@ final class Bitbucket implements AutoCloseable {
         String me = who();
         var pulls = new ArrayList<Pull>();
         var keys = new LinkedHashSet<String>();
-        pages(API + "/dashboard/pull-requests?state=OPEN&role=REVIEWER", page -> {
+        pages(API + "/dashboard/pull-requests?state=OPEN&role=REVIEWER", 100, page -> {
             for (var item : array(page, "values")) {
                 var p = new Pull(item.getAsJsonObject(), me);
                 if (!p.assigned()) continue;
@@ -169,7 +170,7 @@ final class Bitbucket implements AutoCloseable {
         var current = check(p);
         String url = API + link(p);
         var threads = new LinkedHashMap<Long, JsonObject>();
-        pages(url + "/activities", page -> {
+        pages(url + "/activities", 100, page -> {
             for (var item : array(page, "values")) {
                 var a = item.getAsJsonObject();
                 if (!"COMMENTED".equals(str(a, "action")) || !"ADDED".equals(str(a, "commentAction"))) continue;
@@ -179,7 +180,7 @@ final class Bitbucket implements AutoCloseable {
             }
         });
         var commits = new ArrayList<String>();
-        pages(url + "/commits", page -> {
+        pages(url + "/commits", 100, page -> {
             for (var item : array(page, "values")) {
                 var c = item.getAsJsonObject();
                 commits.add(str(c, "displayId") + "   " + str(object(c, "author"), "name") + "\n" + str(c, "message"));
@@ -202,24 +203,23 @@ final class Bitbucket implements AutoCloseable {
         throws IOException, InterruptedException {
         String url = API + link(p);
         var files = new ArrayList<Change>();
-        String[] hashes = new String[2];
+        String[] base = new String[1];
         String range = since.isEmpty() ? "" : "?changeScope=RANGE&sinceId=" + encode(since) + "&untilId=" + encode(p.head);
-        pages(url + "/changes" + range, page -> {
+        pages(url + "/changes" + range, 500, page -> {
             String from = str(page, "fromHash"), to = str(page, "toHash");
             if (from.isEmpty() || !p.head.equals(to) || !since.isEmpty() && !from.equals(since)
-                || hashes[0] != null && !from.equals(hashes[0]))
+                || base[0] != null && !from.equals(base[0]))
                 throw new IllegalStateException("Changes no longer match the selected revision. Refresh.");
-            hashes[0] = from;
-            hashes[1] = to;
+            base[0] = from;
             for (var item : array(page, "values")) {
                 var c = item.getAsJsonObject();
                 String path = str(object(c, "path"), "toString");
-                String old = str(object(c, "srcPath"), "toString");
-                files.add(new Change(str(c, "type"), path, old.isEmpty() ? path : old, since, to));
+                String old = c.has("srcPath") ? str(object(c, "srcPath"), "toString") : "";
+                files.add(new Change(str(c, "type"), path, old.isEmpty() ? path : old, since, p.head));
             }
             progress.accept(files.size());
         });
-        return new Details(p, hashes[0], hashes[1], files, threads, commits, build);
+        return new Details(p, base[0], p.head, files, threads, commits, build);
     }
 
     FilePair file(Details d, Change change) throws IOException, InterruptedException {
