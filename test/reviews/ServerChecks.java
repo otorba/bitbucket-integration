@@ -356,6 +356,11 @@ final class ServerChecks {
             assert writes.getLast().getAsJsonObject("parent").get("id").getAsInt() == 17;
             api.resolve(p, d.threads().getFirst());
             assert writes.getLast().get("version").getAsInt() == 3 && calls.getLast().endsWith("/comments/17");
+            var rangeDrafts = new Drafts(storage, "other/alice/", p);
+            rangeDrafts.add(rangeBody);
+            assert rangeDrafts.preview().contains("old → head") : "Missing comparison on removed-line comment: " + rangeDrafts.preview();
+            rangeDrafts.remove(0);
+            assert new Drafts(storage, "other/alice/", p).entries().isEmpty();
             writes.clear();
             reopened.add(Bitbucket.commentBody("Reply", false, d.threads().getFirst(), null, 0, ""));
             reopened.add(Bitbucket.commentBody("General", true, null, null, 0, ""));

@@ -29,6 +29,10 @@ final class Presentation {
         return Jsoup.clean(html, SAFE);
     }
 
+    static String shortHash(String hash) { return hash.substring(0, Math.min(8, hash.length())); }
+
+    static String range(String from, String to) { return shortHash(from) + " → " + shortHash(to); }
+
     static String due(Pull p) {
         if (p.due == null) return "No deadline";
         long days = ChronoUnit.DAYS.between(LocalDate.now(), p.due);

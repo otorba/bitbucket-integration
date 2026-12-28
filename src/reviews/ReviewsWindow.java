@@ -366,7 +366,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }
             if (parent != null) form.add(label("Reply to thread #" + str(parent, "id")));
             if (file != null) {
-                form.add(label(file.path()));
+                form.add(label(file.path() + (file.since().isEmpty() ? "" : "   ·   " + range(file.since(), file.until()))));
                 form.add("Line number (0 for a file comment)");
                 form.add(number);
                 form.add(side);

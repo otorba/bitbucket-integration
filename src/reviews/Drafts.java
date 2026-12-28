@@ -15,7 +15,9 @@ final class Drafts {
             if (body.has("parent")) return "Reply to #" + str(object(body, "parent"), "id");
             if (!body.has("anchor")) return "General comment";
             var anchor = object(body, "anchor");
-            return Presentation.location(body) + "  " + str(anchor, "lineType");
+            String location = (Presentation.location(body) + "  " + str(anchor, "lineType")).strip();
+            if (!"RANGE".equals(str(anchor, "diffType"))) return location;
+            return location + "  ·  " + Presentation.range(str(anchor, "fromHash"), str(anchor, "toHash"));
         }
     }
 

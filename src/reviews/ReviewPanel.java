@@ -314,9 +314,9 @@ final class ReviewPanel extends JPanel {
         String previous = p.lastReviewed;
         comparisonHint.setText(previous.isBlank() ? "No previous Bitbucket review" :
             !p.newCommits ? "No changes since your last review" :
-            d == full ? "Last reviewed at " + previous.substring(0, Math.min(8, previous.length())) :
+            d == full ? "Last reviewed at " + shortHash(previous) :
             d.files().isEmpty() ? "No file changes" :
-            previous.substring(0, Math.min(8, previous.length())) + " → " + p.head.substring(0, Math.min(8, p.head.length())));
+            range(previous, p.head));
         comparisonHint.setToolTipText(previous.isBlank() ? null : previous + " → " + p.head);
         files.display(d, saved);
         tabs.setTitleAt(1, "Changes (" + d.files().size() + ")");
