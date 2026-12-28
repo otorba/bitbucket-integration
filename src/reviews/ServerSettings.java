@@ -1,0 +1,83 @@
+package reviews;
+
+import com.google.gson.*;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+import static reviews.Pull.*;
+
+final class ServerSettings {
+    private final String prefix, requiredField, validationField, validationOption;
+    private final Set<String> types, tested;
+    private final Map<String, Integer> ranks = new HashMap<>();
+    final boolean jira;
+    final String fields;
+
+    static ServerSettings load(String server) throws IOException {
+        var path = Path.of(System.getProperty("user.home"), ".config", "bitbucket-reviews", "servers.json");
+        try (var reader = Files.newBufferedReader(path)) {
+            var servers = JsonParser.parseReader(reader).getAsJsonObject();
+            return new ServerSettings(object(servers, server));
+        } catch (NoSuchFileException absent) {
+            return new ServerSettings(new JsonObject());
+        } catch (JsonParseException | IllegalStateException | IllegalArgumentException | ClassCastException e) {
+            throw new IOException("Check the server profile in " + path + " and refresh.", e);
+        }
+    }
+
+    private ServerSettings(JsonObject profile) {
+        prefix = str(profile, "versionPrefix");
+        jira = "true".equals(str(profile, "jira"));
+        types = names(profile, "qaTypes");
+        tested = names(profile, "testedStatuses");
+        requiredField = str(profile, "testRequiredField");
+        validationField = str(profile, "validationField");
+        validationOption = str(profile, "validationOption");
+        if (validationField.isBlank() != validationOption.isBlank())
+            throw new IllegalArgumentException("Specify both validationField and validationOption");
+        var query = new StringJoiner(",").add("status").add("issuetype").add("priority");
+        for (String field : List.of(requiredField, validationField)) {
+            if (field.isEmpty()) continue;
+            if (!field.matches("[a-zA-Z0-9_]+")) throw new IllegalArgumentException("Invalid Jira field");
+            query.add(field);
+        }
+        fields = query.toString();
+        int rank = 0;
+        for (var level : array(profile, "priorities")) {
+            for (String name : lower(level.getAsString()).split("\\|")) ranks.put(name.strip(), rank);
+            rank++;
+        }
+    }
+
+    private static String lower(String s) { return s.toLowerCase(Locale.ROOT); }
+
+    private static Set<String> names(JsonObject profile, String key) {
+        var result = new HashSet<String>();
+        for (var value : array(profile, key)) {
+            String name = lower(value.getAsString().strip());
+            if (!name.isEmpty()) result.add(name);
+        }
+        return result;
+    }
+
+    void apply(Pull p, JsonObject issue) {
+        boolean matches = p.target.startsWith(prefix);
+        if (!prefix.isEmpty()) p.version = matches ? p.target.substring(prefix.length()) : "Other";
+        if (!jira || p.issue.isEmpty()) return;
+        if (issue != null) {
+            p.priority = str(object(issue, "priority"), "name");
+            p.priorityRank = ranks.getOrDefault(lower(p.priority), Integer.MAX_VALUE);
+        }
+        if (!matches || types.isEmpty() && requiredField.isEmpty()) return;
+        String type = issue == null ? "" : lower(str(object(issue, "issuetype"), "name"));
+        if (type.isEmpty()) {
+            p.qa = "QA unknown";
+        } else if (types.contains(type) || !requiredField.isEmpty() && !array(issue, requiredField).isEmpty()) {
+            var status = object(issue, "status");
+            boolean ready = tested.contains(str(status, "id")) || tested.contains(lower(str(status, "name"))) ||
+                !validationField.isEmpty() && validationOption.equals(str(object(issue, validationField), "id"));
+            p.qa = ready ? "Tested" : "Test required";
+        }
+    }
+}

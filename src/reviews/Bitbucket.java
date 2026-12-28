@@ -1,0 +1,271 @@
+package reviews;
+
+import com.google.gson.*;
+import java.io.*;
+import java.net.*;
+import java.net.http.*;
+import java.nio.ByteBuffer;
+import java.time.Duration;
+import java.util.*;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static reviews.Pull.*;
+
+final class Bitbucket implements AutoCloseable {
+    private static final String API = "/rest/api/1.0";
+    private static final String IDENTITY = API + "/projects?limit=1";
+    private static final int MAX_FILE = 4 << 20;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private final String host, token;
+
+    Bitbucket(String host, String token) {
+        this.host = host;
+        this.token = token;
+    }
+
+    static String server(String input) {
+        URI uri = URI.create(input.strip());
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null ||
+            uri.getRawQuery() != null || uri.getFragment() != null)
+            throw new IllegalArgumentException("Enter an HTTPS server URL without credentials or query parameters.");
+        return uri.toString().replaceAll("/+$", "");
+    }
+
+    @Override public void close() {
+        http.shutdownNow();
+    }
+
+    private static String encode(String part) {
+        if (part.equals(".") || part.equals("..")) throw new IllegalArgumentException("Unexpected path segment");
+        return URLEncoder.encode(part, UTF_8).replace("+", "%20");
+    }
+
+    private String request(String method, String path, JsonObject body) throws IOException, InterruptedException {
+        boolean file = path.contains("/raw/");
+        var builder = HttpRequest.newBuilder(URI.create(host + path)).timeout(Duration.ofSeconds(30))
+            .header("Authorization", "Bearer " + token)
+            .header("Accept", file ? "*/*" : "application/json");
+        if (body != null) builder.header("Content-Type", "application/json")
+            .method(method, HttpRequest.BodyPublishers.ofString(body.toString()));
+        var res = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        try (var stream = res.body()) {
+            int code = res.statusCode();
+            if (code < 200 || code >= 300) throw new IOException("Bitbucket HTTP " + code +
+                (code == 401 || code == 403 ? " — check token and permissions" : " on " + method + " " + path.split("\\?")[0]));
+            // The browser whoami servlet may require a session even for a valid REST token.
+            if (path.equals(IDENTITY)) return res.headers().firstValue("X-AUSERNAME").orElse("").strip();
+            if (body != null) return "";
+            int limit = file ? MAX_FILE : 16 << 20;
+            byte[] bytes = stream.readNBytes(limit + 1);
+            if (bytes.length > limit) throw new IOException(file ? "File exceeds 4 MiB. Open in Bitbucket." : "API page exceeds 16 MiB.");
+            if (file) for (byte b : bytes) if (b == 0) throw new IOException("Binary file. Open in Bitbucket.");
+            return UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+        }
+    }
+
+    private JsonElement get(String path) throws IOException, InterruptedException {
+        try {
+            return JsonParser.parseString(request("GET", path, null));
+        } catch (JsonParseException e) {
+            throw new IOException("Invalid Bitbucket response. Check server URL and authentication.");
+        }
+    }
+
+    private String who() throws IOException, InterruptedException {
+        String user = request("GET", IDENTITY, null);
+        if (user.isBlank() || user.equalsIgnoreCase("anonymous"))
+            throw new IOException("Bitbucket sign-in required. REST returned no authenticated user. Check the server and token.");
+        return user;
+    }
+
+    private void pages(String path, Consumer<JsonObject> accept) throws IOException, InterruptedException {
+        int start = 0;
+        while (true) {
+            var page = get(path + (path.contains("?") ? "&" : "?") + "limit=100&start=" + start).getAsJsonObject();
+            if (!page.has("values")) throw new IOException("Missing Bitbucket page");
+            accept.accept(page);
+            if (page.has("isLastPage") && page.get("isLastPage").getAsBoolean()) return;
+            int next = number(page, "nextPageStart");
+            if (next <= start) throw new IOException("Incomplete Bitbucket page. Open in browser.");
+            start = next;
+        }
+    }
+
+    record Inbox(String user, List<Pull> pulls, boolean jiraFailed) {}
+
+    Inbox inbox() throws IOException, InterruptedException {
+        var settings = ServerSettings.load(host);
+        String me = who();
+        var pulls = new ArrayList<Pull>();
+        var keys = new LinkedHashSet<String>();
+        pages(API + "/dashboard/pull-requests?state=OPEN&role=REVIEWER", page -> {
+            for (var item : array(page, "values")) {
+                var p = new Pull(item.getAsJsonObject(), me);
+                if (!p.assigned()) continue;
+                pulls.add(p);
+                if (settings.jira && !p.issue.isEmpty()) keys.add(p.issue);
+            }
+        });
+        var issues = new HashMap<String, JsonObject>();
+        boolean failed = false;
+        var list = new ArrayList<>(keys);
+        for (int i = 0; i < list.size(); i += 40) {
+            String query = String.join("&issueKey=", list.subList(i, Math.min(i + 40, list.size())));
+            try {
+                var result = get("/rest/jira-integration/1.0/issues?fields=" + settings.fields + "&issueKey=" + query);
+                if (!result.isJsonArray()) { failed = true; break; }
+                for (var entry : result.getAsJsonArray()) {
+                    var issue = entry.getAsJsonObject();
+                    issues.put(str(issue, "key"), object(issue, "fields"));
+                }
+            } catch (IOException e) {
+                failed = true;
+                break;
+            }
+        }
+        for (var p : pulls) {
+            settings.apply(p, issues.get(p.issue));
+            if (p.lastCandidate) p.build = build(p);
+        }
+        return new Inbox(me, pulls, failed);
+    }
+
+    private String build(Pull p) throws InterruptedException {
+        try {
+            var stats = get("/rest/build-status/1.0/commits/stats/" + encode(p.head)).getAsJsonObject();
+            if (number(stats, "failed") > 0) return "Build failed";
+            if (number(stats, "inProgress") > 0) return "Building";
+            if (number(stats, "successful") > 0) return "Build passed";
+            return "No builds";
+        } catch (IOException e) {
+            return "Build unknown";
+        }
+    }
+
+    private static String repository(JsonObject r) {
+        return "/projects/" + encode(str(object(r, "project"), "key")) + "/repos/" + encode(str(r, "slug"));
+    }
+
+    static String link(Pull p) {
+        return "/projects/" + encode(p.project) + "/repos/" + encode(p.repo) + "/pull-requests/" + p.id;
+    }
+
+    private Pull check(Pull p) throws IOException, InterruptedException {
+        var current = new Pull(get(API + link(p)).getAsJsonObject(), p.me);
+        if (!current.assigned() || !p.head.equals(current.head) || !p.base.equals(current.base) ||
+            p.draft != current.draft || !str(p.mine, "status").equals(str(current.mine, "status")))
+            throw new IOException("PR or reviewer changed. Refresh and review the current revision.");
+        return current;
+    }
+
+    record Change(String type, String path, String oldPath) {
+        @Override public String toString() {
+            return type + "   " + (path.equals(oldPath) ? "" : oldPath + " → ") + path;
+        }
+    }
+
+    record Details(Pull pull, String from, String to, List<Change> files, List<JsonObject> threads, String commits, String build) {}
+    record FilePair(String before, String after) {}
+
+    Details details(Pull p) throws IOException, InterruptedException {
+        var current = check(p);
+        String url = API + link(p);
+        var files = new ArrayList<Change>();
+        var threads = new LinkedHashMap<Long, JsonObject>();
+        String[] hashes = new String[2];
+        pages(url + "/changes", page -> {
+            String from = str(page, "fromHash"), to = str(page, "toHash");
+            if (from.isEmpty() || !p.head.equals(to) || hashes[0] != null && !from.equals(hashes[0]))
+                throw new IllegalStateException("Changes no longer match the selected revision. Refresh.");
+            hashes[0] = from;
+            hashes[1] = to;
+            for (var item : array(page, "values")) {
+                var c = item.getAsJsonObject();
+                String path = str(object(c, "path"), "toString");
+                String old = str(object(c, "srcPath"), "toString");
+                files.add(new Change(str(c, "type"), path, old.isEmpty() ? path : old));
+            }
+        });
+        pages(url + "/activities", page -> {
+            for (var item : array(page, "values")) {
+                var a = item.getAsJsonObject();
+                if (!"COMMENTED".equals(str(a, "action")) || !"ADDED".equals(str(a, "commentAction"))) continue;
+                var comment = object(a, "comment");
+                if (a.has("commentAnchor")) comment.add("anchor", a.get("commentAnchor"));
+                threads.putIfAbsent(comment.get("id").getAsLong(), comment);
+            }
+        });
+        var commits = new StringBuilder();
+        pages(url + "/commits", page -> {
+            for (var item : array(page, "values")) {
+                var c = item.getAsJsonObject();
+                commits.append(str(c, "displayId")).append("   ").append(str(object(c, "author"), "name"))
+                    .append("\n").append(str(c, "message")).append("\n\n");
+            }
+        });
+        return new Details(current, hashes[0], hashes[1], files, new ArrayList<>(threads.values()), commits.toString(), build(p));
+    }
+
+    FilePair file(Details d, Change change) throws IOException, InterruptedException {
+        return new FilePair(change.type.equals("ADD") ? "" : raw(d.pull, "toRef", change.oldPath, d.from),
+            change.type.equals("DELETE") ? "" : raw(d.pull, "fromRef", change.path, d.to));
+    }
+
+    private String raw(Pull p, String ref, String path, String hash) throws IOException, InterruptedException {
+        String name = Arrays.stream(path.split("/")).map(Bitbucket::encode).collect(Collectors.joining("/"));
+        return request("GET", API + repository(p.repository(ref)) + "/raw/" + name + "?at=" + encode(hash), null);
+    }
+
+    private void write(Pull p, String method, String suffix, JsonObject payload) throws IOException, InterruptedException {
+        if (!p.me.equals(who())) throw new IOException("Account changed. Refresh first.");
+        check(p);
+        request(method, API + link(p) + suffix, payload);
+    }
+
+    void vote(Pull p, String status) throws IOException, InterruptedException {
+        if (p.draft) throw new IOException("Cannot vote on a draft");
+        var user = object(p.mine, "user");
+        var body = new JsonObject();
+        var identity = new JsonObject();
+        identity.addProperty("name", str(user, "name"));
+        body.add("user", identity);
+        body.addProperty("approved", status.equals("APPROVED"));
+        body.addProperty("status", status);
+        body.addProperty("lastReviewedCommit", p.head);
+        write(p, "PUT", "/participants/" + encode(str(user, "slug")), body);
+    }
+
+    void comment(Pull p, String text, boolean task, JsonObject parent, Change file, int line, String type)
+        throws IOException, InterruptedException {
+        var body = new JsonObject();
+        body.addProperty("text", text);
+        if (task) body.addProperty("severity", "BLOCKER");
+        if (parent != null) {
+            var reply = new JsonObject();
+            reply.add("id", parent.get("id"));
+            body.add("parent", reply);
+        } else if (file != null) {
+            var anchor = new JsonObject();
+            anchor.addProperty("path", file.path);
+            anchor.addProperty("srcPath", file.oldPath);
+            anchor.addProperty("diffType", "EFFECTIVE");
+            anchor.addProperty("fileType", "REMOVED".equals(type) ? "FROM" : "TO");
+            if (line > 0) {
+                anchor.addProperty("line", line);
+                anchor.addProperty("lineType", type);
+            }
+            body.add("anchor", anchor);
+        }
+        write(p, "POST", "/comments", body);
+    }
+
+    void resolve(Pull p, JsonObject thread) throws IOException, InterruptedException {
+        var body = new JsonObject();
+        body.add("id", thread.get("id"));
+        body.add("version", thread.get("version"));
+        body.addProperty("state", "RESOLVED");
+        body.addProperty("threadResolved", true);
+        write(p, "PUT", "/comments/" + thread.get("id").getAsLong(), body);
+    }
+}

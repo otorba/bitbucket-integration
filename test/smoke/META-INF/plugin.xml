@@ -1,0 +1,11 @@
+<idea-plugin>
+    <id>dev.otorba.reviews.smoke</id>
+    <name>Bitbucket Reviews smoke test</name>
+    <vendor>otorba</vendor>
+    <version>1</version>
+    <depends>com.intellij.modules.rider</depends>
+    <depends>dev.otorba.bitbucket.reviews</depends>
+    <extensions defaultExtensionNs="com.intellij">
+        <appStarter id="reviewsSmoke" implementation="smoke.Starter"/>
+    </extensions>
+</idea-plugin>

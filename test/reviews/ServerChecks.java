@@ -1,0 +1,192 @@
+package reviews;
+
+import com.google.gson.*;
+import com.sun.net.httpserver.*;
+import java.io.*;
+import java.net.*;
+import java.nio.file.*;
+import java.util.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+final class ServerChecks {
+    private static final String REQUEST = """
+        {"id":42,"state":"OPEN","title":"Review plan","description":"Deadline: 12.02.2027","createdDate":1000,
+         "fromRef":{"displayId":"topic/DEMO-123-plan","latestCommit":"head","repository":{"slug":"fork","project":{"key":"DEV"}}},
+         "toRef":{"displayId":"train/blue","latestCommit":"target","repository":{"slug":"repo","project":{"key":"DEMO"}}},
+         "author":{"user":{"displayName":"Alex"}},
+         "reviewers":[{"user":{"name":"alice","slug":"alice-slug","displayName":"Alice"},"status":"UNAPPROVED","lastReviewedCommit":"old"},
+                      {"user":{"name":"bob","slug":"bob"},"status":"APPROVED"}],
+         "properties":{"commentCount":2,"openTaskCount":1}}
+        """;
+    private static final String CHANGE = """
+        {"fromHash":"mergebase","toHash":"head","isLastPage":true,"values":[
+         {"type":"MOVE","path":{"toString":"doc/new #1.md"},"srcPath":{"toString":"old.md"}},
+         {"type":"ADD","path":{"toString":"plan.md"}},{"type":"DELETE","path":{"toString":"old.md"}}]}
+        """;
+    private static final String THREAD = """
+        {"isLastPage":true,"values":[{"action":"COMMENTED","commentAction":"ADDED",
+          "commentAnchor":{"path":"plan.md","line":2},"comment":{"id":17,"version":3,"text":"Question","author":{"displayName":"Bob"},
+          "comments":[{"id":18,"text":"Yes","author":{"displayName":"Alice"}}]}}]}
+        """;
+    private volatile String current = REQUEST, who = "alice", jira = """
+        [{"key":"DEMO-123","fields":{"issuetype":{"name":"Story"},"priority":{"name":"Critical"},"status":{"name":"In progress"}}}]
+        """;
+    private final List<String> calls = Collections.synchronizedList(new ArrayList<>());
+    private final List<JsonObject> writes = Collections.synchronizedList(new ArrayList<>());
+
+    private void serve(HttpExchange exchange) throws IOException {
+        String path = exchange.getRequestURI().toASCIIString();
+        String method = exchange.getRequestMethod();
+        calls.add(method + " " + path);
+        String response;
+        int status = 200;
+        if (!"Bearer example".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+            status = 401;
+            response = "";
+        } else if (!method.equals("GET")) {
+            writes.add(JsonParser.parseString(new String(exchange.getRequestBody().readAllBytes(), UTF_8)).getAsJsonObject());
+            response = "{}";
+        } else if (path.endsWith("/whoami")) response = "<html>Sign in</html>";
+        else if (path.equals("/rest/api/1.0/projects?limit=1")) {
+            if (who != null) exchange.getResponseHeaders().set("X-AUSERNAME", who);
+            response = "{\"values\":[]}";
+        }
+        else if (path.contains("/dashboard/") && path.endsWith("start=0"))
+            response = "{\"values\":[" + REQUEST + "],\"isLastPage\":false,\"nextPageStart\":73}";
+        else if (path.contains("/dashboard/") && path.endsWith("start=73"))
+            response = "{\"values\":[" + REQUEST.replace("\"alice\"", "\"other\"") + "],\"isLastPage\":true}";
+        else if (path.contains("jira-integration")) response = jira;
+        else if (path.contains("/stats/")) response = "{\"successful\":1,\"failed\":0,\"inProgress\":0}";
+        else if (path.endsWith("/pull-requests/42")) response = current;
+        else if (path.contains("/activities?")) response = THREAD;
+        else if (path.contains("/commits?")) response = "{\"values\":[],\"isLastPage\":true}";
+        else if (path.contains("/changes?")) response = CHANGE;
+        else if (path.endsWith("/DEMO/repos/repo/raw/old.md?at=mergebase")) response = "before";
+        else if (path.endsWith("/DEV/repos/fork/raw/doc/new%20%231.md?at=head")) response = "after";
+        else if (path.endsWith("/DEV/repos/fork/raw/plan.md?at=head")) response = "# Plan";
+        else { status = 404; response = ""; }
+        byte[] bytes = response.getBytes(UTF_8);
+        exchange.sendResponseHeaders(status, bytes.length);
+        try (var out = exchange.getResponseBody()) { out.write(bytes); }
+    }
+
+    void run() throws Exception {
+        assert Bitbucket.server("https://example.org/stash/").equals("https://example.org/stash");
+        for (String invalid : List.of("http://example.org", "https://a@example.org", "https://example.org/?token")) {
+            try { Bitbucket.server(invalid); throw new AssertionError(invalid); }
+            catch (IllegalArgumentException expected) { }
+        }
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", this::serve);
+        server.start();
+        String host = "http://127.0.0.1:" + server.getAddress().getPort();
+        Path home = Files.createTempDirectory("reviews-test");
+        String originalHome = System.getProperty("user.home");
+        System.setProperty("user.home", home.toString());
+        try (var api = new Bitbucket(host, "example")) {
+            var defaults = api.inbox().pulls().getFirst();
+            assert defaults.qa.isEmpty() && defaults.priority.isEmpty() : "Fresh installs should not use Jira";
+            assert defaults.version().equals("train/blue");
+            Path config = Files.createDirectories(home.resolve(".config/bitbucket-reviews")).resolve("servers.json");
+            String profile = """
+                {"%s":{"versionPrefix":"train/","jira":true,"priorities":["Urgent","Critical|High"],
+                    "qaTypes":["Story"],"testedStatuses":["Accepted","7"],
+                    "testRequiredField":"customfield_12","validationField":"customfield_34","validationOption":"8"}}
+                """;
+            Files.writeString(config, profile.formatted(host + "/other"));
+            assert api.inbox().pulls().getFirst().qa.isEmpty();
+            assert calls.stream().noneMatch(c -> c.contains("jira-integration"));
+            Files.writeString(config, profile.formatted(host).replace("customfield_12", "field&issueKey=EXTRA-1"));
+            try { api.inbox(); throw new AssertionError("Invalid Jira field"); }
+            catch (IOException expected) { assert expected.getMessage().contains("server profile"); }
+            calls.clear();
+            Files.writeString(config, profile.formatted(host));
+            var inbox = api.inbox();
+            assert calls.stream().anyMatch(c -> c.contains("customfield_12") && c.contains("customfield_34") && c.contains("issueKey=DEMO-123"));
+            assert inbox.user().equals("alice") && inbox.pulls().size() == 1;
+            var p = inbox.pulls().getFirst();
+            assert p.newCommits && p.lastCandidate && p.build.equals("Build passed") && p.version().equals("blue");
+            assert p.qa.equals("Test required") && p.priorityRank() == 1 && p.tasks == 1;
+            assert calls.get(2).contains("role=REVIEWER") && calls.get(2).endsWith("start=73");
+            for (String invalid : new String[]{null, "anonymous"}) {
+                who = invalid;
+                try { api.inbox(); throw new AssertionError("Missing authenticated identity"); }
+                catch (IOException expected) { assert expected.getMessage().contains("sign-in required"); }
+            }
+            who = "alice";
+            String initial = jira;
+            jira = initial.replace("Story", "Bug");
+            assert api.inbox().pulls().getFirst().qa.isEmpty();
+            jira = jira.replace("\"fields\":{", "\"fields\":{\"customfield_12\":[{}],");
+            assert api.inbox().pulls().getFirst().qa.equals("Test required");
+            jira = jira.replace("\"fields\":{", "\"fields\":{\"customfield_34\":{\"id\":\"8\"},");
+            assert api.inbox().pulls().getFirst().qa.equals("Tested");
+            jira = initial.replace("\"name\":\"In progress\"", "\"id\":\"7\"");
+            assert api.inbox().pulls().getFirst().qa.equals("Tested");
+            jira = initial.replace("In progress", "Accepted");
+            assert api.inbox().pulls().getFirst().qa.equals("Tested");
+            jira = "{\"errors\":[{}]}";
+            var fallback = api.inbox();
+            assert fallback.jiraFailed() && fallback.pulls().getFirst().qa.equals("QA unknown");
+            var d = api.details(p);
+            assert d.files().size() == 3 && d.threads().size() == 1;
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                var panel = new ReviewPanel(ignored -> {});
+                var pinned = new Pull(JsonParser.parseString(REQUEST.replace("42,", "75,")).getAsJsonObject(), "alice");
+                pinned.pinned = true;
+                var draft = new Pull(JsonParser.parseString(REQUEST.replace("42,", "64,\"draft\":true,")).getAsJsonObject(), "alice");
+                panel.display(List.of(p, draft, pinned));
+                assert panel.queue.getModel().getSize() == 2 && panel.queue.getModel().getElementAt(0) == pinned;
+                panel.search.setText("repo#42");
+                assert panel.queue.getModel().getSize() == 1;
+                panel.queue.setSelectedIndex(0);
+                assert !panel.approve.isEnabled();
+                panel.details(d, Presentation.markdown(p.description));
+                assert panel.approve.isEnabled() && panel.preview.isEnabled();
+                assert panel.conversation.getText().contains("plan.md:2") && panel.conversation.getText().contains("Yes");
+                d.threads().getFirst().addProperty("threadResolved", true);
+                panel.resolved.doClick();
+                panel.resolved.doClick();
+                assert panel.threads.getModel().getSize() == 0 && !panel.reply.isEnabled();
+                panel.search.setText("non-matching");
+                assert panel.selected == null && !panel.comment.isEnabled() && !panel.approve.isEnabled();
+                panel.search.setText("");
+                panel.filter.setSelectedItem("Drafts");
+                assert panel.queue.getModel().getSize() == 1 && panel.queue.getModel().getElementAt(0) == draft;
+                System.out.println("Swing queue, filters, discussion, Markdown and selection checks passed");
+            });
+            var move = d.files().getFirst();
+            assert api.file(d, move).equals(new Bitbucket.FilePair("before", "after"));
+            assert api.file(d, d.files().get(1)).equals(new Bitbucket.FilePair("", "# Plan"));
+            assert api.file(d, d.files().get(2)).equals(new Bitbucket.FilePair("before", ""));
+            for (String changed : List.of(REQUEST.replace("head", "new"), REQUEST.replace("target", "next"),
+                    REQUEST.replace("OPEN", "MERGED"), REQUEST.replace("alice", "other"), REQUEST.replace("UNAPPROVED", "APPROVED"))) {
+                current = changed;
+                try { api.vote(p, "APPROVED"); throw new AssertionError("Stale vote"); }
+                catch (IOException expected) { assert expected.getMessage().contains("changed"); }
+            }
+            current = REQUEST;
+            who = "someone";
+            try { api.comment(p, "message", false, null, null, 0, ""); throw new AssertionError(); }
+            catch (IOException expected) { assert expected.getMessage().contains("Account changed"); }
+            who = "alice";
+            assert writes.isEmpty();
+            api.vote(p, "NEEDS_WORK");
+            assert calls.getLast().endsWith("/participants/alice-slug");
+            assert writes.getFirst().get("status").getAsString().equals("NEEDS_WORK");
+            assert !writes.getFirst().get("approved").getAsBoolean();
+            api.comment(p, "Fix", true, null, move, 7, "REMOVED");
+            var anchor = writes.getLast().getAsJsonObject("anchor");
+            assert anchor.get("fileType").getAsString().equals("FROM") && anchor.get("line").getAsInt() == 7;
+            assert anchor.get("srcPath").getAsString().equals("old.md") && writes.getLast().has("severity");
+            api.comment(p, "reply", false, d.threads().getFirst(), null, 0, "");
+            assert writes.getLast().getAsJsonObject("parent").get("id").getAsInt() == 17;
+            api.resolve(p, d.threads().getFirst());
+            assert writes.getLast().get("version").getAsInt() == 3 && calls.getLast().endsWith("/comments/17");
+            System.out.println("Loopback REST, inbox, revision and review checks passed");
+        } finally {
+            System.setProperty("user.home", originalHome);
+            server.stop(0);
+        }
+    }
+}

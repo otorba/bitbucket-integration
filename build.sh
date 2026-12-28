@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+sdk="${RIDER_HOME:-$HOME/Applications/Rider.app/Contents}"
+jdk="${JDK_HOME:-$sdk/jbr/Contents/Home}"
+if [[ ! -x "$jdk/bin/javac" || ! -d "$sdk/lib" ]]; then
+  echo "Set RIDER_HOME to Rider's Contents directory and JDK_HOME to a JDK 21+." >&2
+  exit 1
+fi
+mkdir -p build
+work=$(mktemp -d "$PWD/build/check.XXXXXXXX")
+mkdir -p "$work/BitbucketReviews/lib" "$work/classes" "$work/tests"
+compile() {
+  "$jdk/bin/javac" -encoding UTF-8 -proc:none --release 21 -cp "$sdk/lib/*:$work/classes" "$@"
+}
+compile -d "$work/classes" src/reviews/*.java
+mkdir -p "$work/classes/META-INF"
+cp resources/META-INF/plugin.xml "$work/classes/META-INF/"
+(cd "$work/classes" && zip -q -r "$work/BitbucketReviews/lib/bitbucket-reviews.jar" .)
+compile -d "$work/tests" test/reviews/*.java
+"$jdk/bin/java" -Djava.awt.headless=true -ea -cp "$work/tests:$work/BitbucketReviews/lib/*:$sdk/lib/*" reviews.Checks
+(cd "$work" && zip -qr BitbucketReviews.zip BitbucketReviews)
+mv "$work/BitbucketReviews.zip" build/
+echo "Built $PWD/build/BitbucketReviews.zip"

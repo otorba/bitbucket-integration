@@ -1,0 +1,19 @@
+# Plugin packages, compiled classes and isolated Rider test profiles
+/build/
+/out/
+*.class
+
+# Local JetBrains workspace
+/.idea/
+*.iml
+
+# macOS metadata and JVM diagnostics
+.DS_Store
+hs_err_pid*.log
+*.hprof
+
+# Private server profiles and local notes
+servers.json
+*.local.md
+.env
+.env.local
