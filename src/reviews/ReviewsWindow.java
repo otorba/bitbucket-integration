@@ -107,10 +107,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             ui.preview.addActionListener(e -> view(ui.files.selectedFile(), true, 0, false));
             ui.files.addPropertyChangeListener("fileReviewed", e -> {
                 var d = ui.selected;
-                var values = ui.files.snapshot(d);
-                var key = scope + "files." + d.pull().key;
-                if (values.size() == 1) prefs.unsetValue(key);
-                else prefs.setList(key, values);
+                ui.files.save(prefs, scope + "files." + d.pull().key, d);
             });
             ui.diff.addActionListener(e -> view(ui.files.selectedFile(), false, 0, false));
         }

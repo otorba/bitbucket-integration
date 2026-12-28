@@ -1,6 +1,7 @@
 package reviews;
 
 import com.intellij.icons.AllIcons;
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.ui.*;
 import javax.swing.*;
 import javax.swing.tree.*;
@@ -99,11 +100,15 @@ final class ChangedFiles extends CheckboxTreeBase {
 
     private static String revision(Details d) { return d.from() + ".." + d.to(); }
 
-    List<String> snapshot(Details d) {
+    void save(PropertiesComponent prefs, String key, Details d) {
+        if (reviewed.isEmpty()) {
+            prefs.setList(key, null);
+            return;
+        }
         var values = new ArrayList<String>(reviewed.size() + 1);
         values.add(revision(d));
         values.addAll(reviewed);
-        return values;
+        prefs.setList(key, values);
     }
 
     void display(Details d, List<String> saved) {
