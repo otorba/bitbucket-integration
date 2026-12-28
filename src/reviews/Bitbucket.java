@@ -1,10 +1,10 @@
 package reviews;
 
 import com.google.gson.*;
+import com.intellij.util.io.LimitedInputStream;
 import java.io.*;
 import java.net.*;
 import java.net.http.*;
-import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.*;
 import java.util.function.Consumer;
@@ -17,7 +17,7 @@ import static reviews.Pull.*;
 final class Bitbucket implements AutoCloseable {
     private static final String API = "/rest/api/1.0";
     private static final String IDENTITY = API + "/projects?limit=1";
-    private static final int MAX_FILE = 4 << 20;
+    private static final int MAX_FILE = 4 << 20, MAX_PAGE = 16 << 20;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final String host, token;
 
@@ -43,39 +43,46 @@ final class Bitbucket implements AutoCloseable {
         return URLEncoder.encode(part, UTF_8).replace("+", "%20");
     }
 
-    private String request(String method, String path, JsonObject body) throws IOException, InterruptedException {
-        boolean file = path.contains("/raw/");
+    private HttpResponse<InputStream> request(String method, String path, JsonObject body, boolean file)
+        throws IOException, InterruptedException {
         var builder = HttpRequest.newBuilder(URI.create(host + path)).timeout(Duration.ofSeconds(30))
             .header("Authorization", "Bearer " + token)
             .header("Accept", file ? "*/*" : "application/json");
         if (body != null) builder.header("Content-Type", "application/json")
             .method(method, HttpRequest.BodyPublishers.ofString(body.toString()));
         var res = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
-        try (var stream = res.body()) {
-            int code = res.statusCode();
-            if (code < 200 || code >= 300) throw new IOException("Bitbucket HTTP " + code +
-                (code == 401 || code == 403 ? " — check token and permissions" : " on " + method + " " + path.split("\\?")[0]));
-            // The browser whoami servlet may require a session even for a valid REST token.
-            if (path.equals(IDENTITY)) return res.headers().firstValue("X-AUSERNAME").orElse("").strip();
-            if (body != null) return "";
-            int limit = file ? MAX_FILE : 16 << 20;
-            byte[] bytes = stream.readNBytes(limit + 1);
-            if (bytes.length > limit) throw new IOException(file ? "File exceeds 4 MiB. Open in Bitbucket." : "API page exceeds 16 MiB.");
-            if (file) for (byte b : bytes) if (b == 0) throw new IOException("Binary file. Open in Bitbucket.");
-            return UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-        }
+        int code = res.statusCode();
+        if (code >= 200 && code < 300) return res;
+        res.body().close();
+        throw new IOException("Bitbucket HTTP " + code +
+            (code == 401 || code == 403 ? " — check token and permissions" : " on " + method + " " + path.split("\\?")[0]));
+    }
+
+    private void write(String method, String path, JsonObject body) throws IOException, InterruptedException {
+        request(method, path, body, false).body().close();
     }
 
     private JsonElement get(String path) throws IOException, InterruptedException {
-        try {
-            return JsonParser.parseString(request("GET", path, null));
+        var res = request("GET", path, null, false);
+        try (var stream = res.body()) {
+            if (res.headers().firstValueAsLong("Content-Length").orElse(0) > MAX_PAGE)
+                throw new IOException("API page exceeds 16 MiB.");
+            var input = new LimitedInputStream(stream, MAX_PAGE + 1);
+            // Parse directly from the bounded stream without keeping a second, decoded copy of the page.
+            var result = JsonParser.parseReader(new InputStreamReader(input, UTF_8.newDecoder()));
+            if (input.getBytesRead() > MAX_PAGE) throw new IOException("API page exceeds 16 MiB.");
+            return result;
         } catch (JsonParseException e) {
+            if (e.getCause() instanceof IOException io && e instanceof JsonIOException) throw io;
             throw new IOException("Invalid Bitbucket response. Check server URL and authentication.");
         }
     }
 
     private String who() throws IOException, InterruptedException {
-        String user = request("GET", IDENTITY, null);
+        // The browser whoami servlet may require a session even for a valid REST token.
+        var res = request("GET", IDENTITY, null, false);
+        res.body().close();
+        String user = res.headers().firstValue("X-AUSERNAME").orElse("").strip();
         if (user.isBlank() || user.equalsIgnoreCase("anonymous"))
             throw new IOException("Bitbucket sign-in required. REST returned no authenticated user. Check the server and token.");
         return user;
@@ -356,13 +363,34 @@ final class Bitbucket implements AutoCloseable {
     }
 
     FilePair file(Details d, Change change) throws IOException, InterruptedException {
-        return new FilePair(change.type.equals("ADD") ? "" : raw(d.pull, change.since.isEmpty() ? "toRef" : "fromRef", change.oldPath, d.from),
-            change.type.equals("DELETE") ? "" : raw(d.pull, "fromRef", change.path, d.to));
+        return new FilePair(change.type.equals("ADD") ? "" : raw(d, change, true),
+            change.type.equals("DELETE") ? "" : raw(d, change, false));
     }
 
-    private String raw(Pull p, String ref, String path, String hash) throws IOException, InterruptedException {
+    String preview(Details d, Change change) throws IOException, InterruptedException {
+        return raw(d, change, change.type.equals("DELETE"));
+    }
+
+    private String raw(Details d, Change change, boolean before) throws IOException, InterruptedException {
+        String ref = before && change.since.isEmpty() ? "toRef" : "fromRef";
+        String path = before ? change.oldPath : change.path;
         String name = Arrays.stream(path.split("/")).map(Bitbucket::encode).collect(Collectors.joining("/"));
-        return request("GET", API + repository(p.repository(ref)) + "/raw/" + name + "?at=" + encode(hash), null);
+        String url = API + repository(d.pull.repository(ref)) + "/raw/" + name + "?at=" + encode(before ? d.from : d.to);
+        var res = request("GET", url, null, true);
+        try (var stream = res.body()) {
+            long length = res.headers().firstValueAsLong("Content-Length").orElse(8192);
+            if (length > MAX_FILE) throw new IOException("File exceeds 4 MiB. Open in Bitbucket.");
+            var input = new LimitedInputStream(stream, MAX_FILE + 1);
+            var reader = new InputStreamReader(input, UTF_8.newDecoder());
+            var text = new StringBuilder((int) length);
+            var buffer = new char[(int) Math.clamp(length, 1, 8192)];
+            for (int n; (n = reader.read(buffer)) != -1;) {
+                if (input.getBytesRead() > MAX_FILE) throw new IOException("File exceeds 4 MiB. Open in Bitbucket.");
+                for (int i = 0; i < n; i++) if (buffer[i] == 0) throw new IOException("Binary file. Open in Bitbucket.");
+                text.append(buffer, 0, n);
+            }
+            return text.toString();
+        }
     }
 
     private void validateWrite(Pull p) throws IOException, InterruptedException {
@@ -381,7 +409,7 @@ final class Bitbucket implements AutoCloseable {
         body.addProperty("status", status);
         body.addProperty("lastReviewedCommit", p.head);
         validateWrite(p);
-        request("PUT", API + link(p) + "/participants/" + encode(str(user, "slug")), body);
+        write("PUT", API + link(p) + "/participants/" + encode(str(user, "slug")), body);
     }
 
     void comment(Pull p, String text, boolean task, JsonObject parent, Change file, int line, String type)
@@ -392,7 +420,7 @@ final class Bitbucket implements AutoCloseable {
     void comment(Pull p, JsonObject body, Runnable posting) throws IOException, InterruptedException {
         validateWrite(p);
         posting.run();
-        request("POST", API + link(p) + "/comments", body);
+        write("POST", API + link(p) + "/comments", body);
     }
 
     static void message(JsonObject body, String text, boolean task) {
@@ -435,6 +463,6 @@ final class Bitbucket implements AutoCloseable {
         body.addProperty("state", "RESOLVED");
         body.addProperty("threadResolved", true);
         validateWrite(p);
-        request("PUT", API + link(p) + "/comments/" + thread.get("id").getAsLong(), body);
+        write("PUT", API + link(p) + "/comments/" + thread.get("id").getAsLong(), body);
     }
 }

@@ -60,6 +60,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private int selection, fileRequest;
         private ReviewDialog review;
         private Drafts drafts;
+        // Details, range and file loads replace one another. Writes and queue counts run independently.
         private Future<?> loading;
 
         Session(Project project, ToolWindow window) {
@@ -137,8 +138,8 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             if (review != null) review.doCancelAction();
             int ticket = ++selection;
             var full = ui.full;
+            loading.cancel(true);
             if (!ui.since.isSelected()) {
-                loading.cancel(true);
                 ui.comparison(full, prefs.getList(progressKey(full.pull(), false)));
                 ui.status.setText(notice);
                 return;
@@ -437,11 +438,9 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             var client = api;
             ui.status.setText("Loading " + file.path() + "…");
             record Content(FilePair pair, String html) {}
-            background(() -> {
-                var pair = client.file(details, file);
-                String html = preview ? markdown(file.type().equals("DELETE") ? pair.before() : pair.after()) : "";
-                return new Content(pair, html);
-            }, result -> {
+            loading.cancel(true);
+            loading = background(() -> preview ? new Content(null, markdown(client.preview(details, file)))
+                    : new Content(client.file(details, file), ""), result -> {
                 if (ticket != selection || requestId != fileRequest) return;
                 ui.status.setText(notice);
                 if (preview) {
@@ -533,6 +532,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             @Override protected void dispose() {
                 ui.files.removePropertyChangeListener("fileReviewed", listener);
                 review = null;
+                loading.cancel(true);
                 fileRequest++;
                 if (details == ui.selected && !busy) ui.status.setText(notice);
                 super.dispose();

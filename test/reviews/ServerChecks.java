@@ -31,6 +31,7 @@ final class ServerChecks {
           "commentAnchor":{"path":"plan.md","line":2},"comment":{"id":17,"version":3,"text":"Question","author":{"displayName":"Bob"},
           "comments":[{"id":18,"text":"Yes","author":{"displayName":"Alice"}}]}}]}
         """;
+    private volatile byte[] raw;
     private volatile int failAt;
     private volatile int rangeSize;
     private volatile String fullPage = CHANGE;
@@ -85,8 +86,8 @@ final class ServerChecks {
         else if (path.endsWith("/DEV/repos/fork/raw/doc/new%20%231.md?at=head")) response = "after";
         else if (path.endsWith("/DEV/repos/fork/raw/plan.md?at=head")) response = "# Plan";
         else { status = 404; response = ""; }
-        byte[] bytes = response.getBytes(UTF_8);
-        exchange.sendResponseHeaders(status, bytes.length);
+        byte[] bytes = raw != null && path.contains("/raw/") ? raw : response.getBytes(UTF_8);
+        exchange.sendResponseHeaders(status, bytes == raw && bytes.length > (4 << 20) ? 0 : bytes.length);
         try (var out = exchange.getResponseBody()) { out.write(bytes); }
     }
 
@@ -116,6 +117,41 @@ final class ServerChecks {
         return """
             {"fromHash":"old","toHash":"head","isLastPage":%s,"nextPageStart":%d,"values":%s}
             """.formatted(end == rangeSize, end, values);
+    }
+
+    private void responseSizes(Bitbucket api, Bitbucket.Details d) throws Exception {
+        var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+        var added = d.files().get(1);
+        raw = "a".repeat(4 << 20).getBytes(UTF_8);
+        long bytes = bean.getCurrentThreadAllocatedBytes();
+        assert api.file(d, added).after().length() == raw.length;
+        long fileBytes = bean.getCurrentThreadAllocatedBytes() - bytes;
+        raw = Arrays.copyOf(raw, raw.length + 1);
+        try { api.file(d, added); throw new AssertionError("Oversized file accepted"); }
+        catch (IOException expected) { assert expected.getMessage().contains("4 MiB") : expected; }
+        raw = new byte[]{65, 0, 66};
+        try { api.file(d, added); throw new AssertionError("Binary accepted"); }
+        catch (IOException expected) { assert expected.getMessage().contains("Binary"); }
+        raw = new byte[]{(byte) 0xc3};
+        try { api.file(d, added); throw new AssertionError("Truncated UTF-8 accepted"); }
+        catch (java.nio.charset.CharacterCodingException expected) { }
+        raw = "€ and 𐐷".getBytes(UTF_8);
+        assert api.file(d, added).after().equals("€ and 𐐷");
+        raw = null;
+        fullPage = CHANGE + " ".repeat(1 << 20);
+        bytes = bean.getCurrentThreadAllocatedBytes();
+        assert api.details(d.pull()).files().equals(d.files());
+        System.out.printf(Locale.ROOT, "Client thread allocated %.1f MiB for 4 MiB text, %.1f MiB for details with 1 MiB padding%n",
+            fileBytes / 1048576.0, (bean.getCurrentThreadAllocatedBytes() - bytes) / 1048576.0);
+        fullPage = CHANGE + " ".repeat(16 << 20);
+        try { api.details(d.pull()); throw new AssertionError("Oversized page accepted"); }
+        catch (IOException expected) { assert expected.getMessage().contains("16 MiB") : expected; }
+        fullPage = CHANGE;
+        int start = calls.size();
+        assert api.preview(d, d.files().getFirst()).equals("after");
+        assert api.preview(d, added).equals("# Plan");
+        assert api.preview(d, d.files().getLast()).equals("before");
+        assert calls.size() - start == 3 : "Three previews requested " + (calls.size() - start) + " file bodies";
     }
 
     private void checkCount(Bitbucket api, Pull p, int expected, int requests) throws Exception {
@@ -404,6 +440,7 @@ final class ServerChecks {
             mergedTarget(api, p);
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
+            responseSizes(api, d);
             var counts = new ArrayList<Integer>();
             var since = api.sinceReview(d, counts::add);
             assert counts.equals(List.of(1)) : "No file counts while loading the range: " + counts;

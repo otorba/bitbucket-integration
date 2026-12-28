@@ -18,6 +18,15 @@ public class Checks {
         System.out.println("Deadline checks passed");
         var html = Presentation.markdown("# Plan\n\n**text** <img src='http://invalid'> <script>alert(1)</script>");
         assert html.contains("<h1>Plan") && html.contains("<strong>text") && !html.contains("<img") && !html.contains("<script") : html;
+        Thread.currentThread().interrupt();
+        try {
+            Presentation.markdown("## Obsolete preview\n\n".repeat(1000));
+            throw new AssertionError("Cancelled preview parsed the entire document");
+        } catch (java.util.concurrent.CancellationException expected) {
+            assert Thread.currentThread().isInterrupted();
+        } finally {
+            Thread.interrupted();
+        }
         var comment = com.google.gson.JsonParser.parseString("""
             {"author":{"displayName":"<img src=x>"},"anchor":{"path":"<a href='resolve/1'>"},
              "text":"**hello** [link](reply/7) <a href='resolve/8'>click</a>"}

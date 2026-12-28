@@ -10,6 +10,7 @@ import org.jsoup.safety.Safelist;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 import static reviews.Pull.*;
 
 final class Presentation {
@@ -23,7 +24,9 @@ final class Presentation {
 
     private static String fragment(String source) {
         var flavor = new GFMFlavourDescriptor();
-        var tree = new MarkdownParser(flavor, false, () -> {}).buildMarkdownTreeFromString(source);
+        var tree = new MarkdownParser(flavor, false, () -> {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+        }).buildMarkdownTreeFromString(source);
         var html = new HtmlGenerator(source, tree, flavor, false)
             .generateHtml(new HtmlGenerator.DefaultTagRenderer((node, tag, attributes) -> attributes, false));
         return Jsoup.clean(html, SAFE);
