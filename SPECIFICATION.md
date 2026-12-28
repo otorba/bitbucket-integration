@@ -32,6 +32,14 @@ Keep the title, branch direction, build, approval count and open tasks visible a
 * Place matching discussions on their source side and line. Do not guess positions for orphaned anchors. Reuse sanitized thread formatting, replies and resolution confirmations. Map gutter clicks to one-based Bitbucket lines, including deletions and context shifted by earlier changes.
 * Share file progress and next-unreviewed navigation between the tree and the diff. Store progress locally per server, reviewer, PR and effective comparison. Follow the tree order across folders, skip checked files, wrap once and disable the action if no other unchecked file exists. Neither opening nor checking a file writes to Bitbucket.
 
+## Incremental comparison
+
+Use the signed-in reviewer’s lastReviewedCommit as the lower bound and the current source tip as the upper bound. Verify both hashes on every page. For a fork, load both range revisions from the source repository. Disable the selector when no baseline exists or no newer commits are present. Restore the full comparison on failure. Keep range anchors and full-comparison deletion anchors separate.
+
+## Review drafts
+
+Save drafts in local application settings per server, account and PR. Preserve reply IDs, paths, line types, comparison hashes and task flags. Require explicit confirmation after previewing the batch. Revalidate each write, stop on failure, retain unsent work and block automatic retries of uncertain deliveries. Prevent stale windows from replacing or resubmitting a newer queue. A batch cannot vote or resolve threads.
+
 ## Responding
 
 Offer general comments, file and line comments, replies, blocking tasks, thread resolution and review status controls. Confirm each operation before sending it. Recheck account, assignment, open state, draft state, reviewer status and both commits. Stop if anything changed. The read and write are separate REST requests. Do not retry an uncertain submission automatically.
@@ -42,6 +50,7 @@ Offer general comments, file and line comments, replies, blocking tasks, thread 
 2. Loading a synthetic inbox across pages excludes unassigned PRs. Verify sorting, filters, QA states and missing Jira responses.
 3. Exercise an addition, a deletion and a rename across repositories. Confirm Markdown rendering strips active and remote content.
 4. Switch PRs and confirm stale controls clear. Simulate a changed head, changed target, changed account and lost assignment. No review operation should reach the fixture in these cases.
-5. Check review payloads only against the loopback fixture. In a live account, verify the inbox, discussion, Markdown and source diffs read-only.
+5. Reload edited drafts and check account isolation, stale revisions, changed reviewer state, partial batch delivery and duplicate prevention. Verify range selection on a fork and rejection of mismatched revision hashes.
+6. Check review payloads only against the loopback fixture. In a live account, verify the inbox, discussion, Markdown and source diffs read-only.
 
 See the [Bitbucket Data Center REST reference](https://developer.atlassian.com/server/bitbucket/rest/v1002/api-group-pull-requests/) for the PR endpoints.

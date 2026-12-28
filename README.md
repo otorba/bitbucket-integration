@@ -15,7 +15,7 @@ Review assigned Bitbucket Data Center PRs across repositories in a Rider tool wi
 * The star pins an item to the top. **Review → Mark reviewed** is a private local marker. A changed head or a change in comment or task totals clears it on refresh, including changes you made yourself. Bitbucket approvals are separate.
 * **Overview** shows the formatted description. Click the approval count for reviewer names and statuses. Hover over the branch line for the full source revision and over a queue row for its exact deadline and age. **Changes** groups files by directory and shows the previous path for renames. Double-click or press Enter to see the Rider diff between the effective comparison base and reviewed head. For Markdown, **Preview Markdown** shows the rendered result, or the previous content for a deletion. Remote images, scripts and active links are stripped. **Commits** lists commit messages.
 * **Discussion** hides resolved threads by default. Read replies below each comment and choose **Show in diff**, **Reply** or **Resolve** on the thread. **Review → Comment** opens a general comment. The same menu contains voting, copy link and browser actions. For a file or line, use **File / line comment** or the diff toolbar action. Confirm the path, one-based source line and line type. Use ADDED for new lines, CONTEXT for unchanged lines on the right, REMOVED for deleted lines on the left, or 0 for a file comment. The diff action preselects the line when Rider supplies a matching editor. A blocking task counts toward Bitbucket's task gate.
-* **Post to Bitbucket** publishes immediately. Votes and resolution prompt for confirmation. Each write rechecks the signed-in user, open state, reviewer assignment, source and target commits, draft flag and prior reviewer status. These checks and the write are separate REST requests. Refresh after an ambiguous error before retrying. No automatic merging or branch changes occur.
+* **Save draft** keeps the comment in Rider. **Post now** sends just that comment immediately. Votes and resolution prompt for confirmation. Each write rechecks the signed-in user, open state, reviewer assignment, source and target commits, draft flag and prior reviewer status. These checks and the write are separate REST requests. Refresh after an ambiguous error before retrying. No automatic merging or branch changes occur.
 * **Tool window options → Alerts** opts into Rider notifications for due reviews, pushes after a review and last-reviewer requests with passing builds. Checks run every ten minutes while the tool window is visible or alerts are enabled, after opening it in a project. Deduplication lasts for that window session.
 
 ## Work through a diff
@@ -24,6 +24,19 @@ Review assigned Bitbucket Data Center PRs across repositories in a Rider tool wi
 2. **Next unreviewed** in either view skips checked files, wraps at the end and stops when no other unchecked file remains. Opening a file leaves its checkmark alone.
 3. In the native side-by-side or unified viewer, move over a line number or place the caret to reveal **+**. Click it to open the existing comment form. Verify the proposed source line and line type. **Cancel** discards the form.
 4. Read threads beside the corresponding lines. Use **Show resolved** to include closed ones. File comments appear at the beginning of the file. The **Discussion** tab retains general discussions and threads with obsolete anchors. Selecting another PR or refreshing the queue closes the current comparison. Automatic refresh pauses while the diff is open.
+
+## Review changes since your last review
+
+In **Changes**, select **Since my last review** to compare the commit recorded for your Bitbucket reviewer account with the current source tip. The toggle is disabled if Bitbucket has no previous review or the tip is unchanged. The local **Mark reviewed** flag and file checks do not advance this baseline. The **Commits** and **Discussion** tabs still show the full PR.
+
+The file list, previews, diffs and new line comments use the selected comparison. The plugin keeps separate file checks for the two comparisons. Switch back to the full PR to find threads anchored to its old side. If the server cannot supply the requested commits, Rider restores the full comparison and shows an error.
+
+## Prepare and submit comments
+
+* Choose **Save draft** in a general, file, line or reply form. The draft retains its task flag and anchor. **My drafts** lists the comments for this PR. From a diff, the same button returns to the drafts tab.
+* Rider saves draft text and targets in its local application settings, scoped to server, account and PR. Drafts are plain text outside Password Safe. Saving, editing or discarding a draft makes no Bitbucket request. Use **Edit** to change the message or task flag. To change the target, recreate the comment on the correct file or thread.
+* **Submit review** opens a preview of all drafts. Check the account, PR, revision, targets and text. **Cancel** leaves them untouched. The final **Post** button sends the comments in order with separate requests. Voting and thread resolution remain separate actions.
+* The batch stops at the first failure. Confirmed posts leave the queue. If delivery is uncertain, check Bitbucket before continuing. Discard the local copy if it arrived. Otherwise edit and save it to enable submission again. Drafts from an older source or target revision remain readable but block submission until recreated or discarded.
 
 ## Optional server profiles
 
@@ -51,11 +64,11 @@ All example values are fictional. You can list multiple servers. Each profile is
 * QA applies to the listed issue types or issues with a nonempty array in `testRequiredField`. Leave both settings out to display priority alone. A matching status name or ID clears the warning. An optional single-select field can also clear it when its option ID matches. Supply `validationField` and `validationOption` together.
 * An unavailable Jira connection leaves the queue usable. A missing issue on a configured QA target displays **QA unknown**.
 
-## Scope of 0.4.1
+## Scope of 0.5.0
 
 Targets Rider 2026.1 (RD-261). Dates are inferred from the description and should be checked against the author's text.
 
-This release focuses on assigned reviews. It omits PR creation, merge, decline, checkout, author readiness tracking, scheduled quiet hours, manually ordered pins, saved custom tabs, draft comment batches and preview-to-source range mapping. File previews require UTF-8 text up to 4 MiB. Open the PR in the browser for binaries, larger files or server-truncated change lists.
+This release focuses on assigned reviews. It omits PR creation, merge, decline, checkout, author readiness tracking, scheduled quiet hours, manually ordered pins, saved custom tabs and preview-to-source range mapping. File previews require UTF-8 text up to 4 MiB. Open the PR in the browser for binaries, larger files or server-truncated change lists.
 
 ## Build and verification
 
