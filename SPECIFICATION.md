@@ -26,6 +26,12 @@ Show description, changes, commits and discussions. Present a native Rider diff 
 
 Keep the title, branch direction, build, approval count and open tasks visible across tabs. Show individual reviewers on demand. Put the description first in Overview. Group files by directory, support Enter and double-click for diffs, and display comments with indented replies and actions attached to the originating thread. Only plugin-created links may trigger thread actions.
 
+## Diff review
+
+* Use the native viewer for changed files. Scope all decorations to review requests, rebuild them after diff recalculation and release them when the viewer closes. Keep source documents read-only.
+* Place matching discussions on their source side and line. Do not guess positions for orphaned anchors. Reuse sanitized thread formatting, replies and resolution confirmations. Map gutter clicks to one-based Bitbucket lines, including deletions and context shifted by earlier changes.
+* Share file progress and next-unreviewed navigation between the tree and the diff. Store progress locally per server, reviewer, PR and effective comparison. Follow the tree order across folders, skip checked files, wrap once and disable the action if no other unchecked file exists. Neither opening nor checking a file writes to Bitbucket.
+
 ## Responding
 
 Offer general comments, file and line comments, replies, blocking tasks, thread resolution and review status controls. Confirm each operation before sending it. Recheck account, assignment, open state, draft state, reviewer status and both commits. Stop if anything changed. The read and write are separate REST requests. Do not retry an uncertain submission automatically.

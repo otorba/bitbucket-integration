@@ -58,11 +58,13 @@ final class ReviewPanel extends JPanel {
     private boolean adjusting;
     private Pull active;
     private final Consumer<Pull> select;
+    private final BiConsumer<String, JsonObject> onThread;
     Details selected;
 
     ReviewPanel(Consumer<Pull> select, BiConsumer<String, JsonObject> onThread) {
         super(new BorderLayout());
         this.select = select;
+        this.onThread = onThread;
         search.getEmptyText().setText("Search PRs");
         search.getAccessibleContext().setAccessibleName("Search PRs");
         versions.setPrototypeDisplayValue("All versions");
@@ -129,12 +131,7 @@ final class ReviewPanel extends JPanel {
         tabs.addTab("Discussion", withBar(scroll(conversation), resolved));
         tabs.addTab("Commits", scroll(commits));
         resolved.addActionListener(e -> showThreads());
-        conversation.addHyperlinkListener(e -> {
-            if (e.getEventType() != HyperlinkEvent.EventType.ACTIVATED || selected == null ||
-                e.getSourceElement().getDocument() != conversation.getDocument()) return;
-            String[] link = e.getDescription().split("/");
-            onThread.accept(link[0], selected.threads().get(Integer.parseInt(link[1])));
-        });
+        bindThreadLinks(conversation, null);
         empty.setHorizontalAlignment(SwingConstants.CENTER);
         empty.setForeground(MUTED);
         var body = new JPanel(new CardLayout());
@@ -294,6 +291,28 @@ final class ReviewPanel extends JPanel {
         tabs.setVisible(true);
     }
 
+    private void bindThreadLinks(JEditorPane pane, Details owner) {
+        pane.addHyperlinkListener(e -> {
+            if (e.getEventType() != HyperlinkEvent.EventType.ACTIVATED || selected == null ||
+                (owner != null && owner != selected) || e.getSourceElement().getDocument() != pane.getDocument()) return;
+            String[] link = e.getDescription().split("/");
+            onThread.accept(link[0], selected.threads().get(Integer.parseInt(link[1])));
+        });
+    }
+
+    JComponent inlineThread(Details d, int index) {
+        var pane = reader();
+        pane.setText("<html><body>" + threadHtml(d.threads().get(index), index, messages.get(index), true) + "</body></html>");
+        pane.setCaretPosition(0);
+        bindThreadLinks(pane, d);
+        var scroll = new JBScrollPane(pane);
+        scroll.setBorder(BorderFactory.createCompoundBorder(JBUI.Borders.empty(4, 8),
+            BorderFactory.createMatteBorder(0, JBUI.scale(3), 0, 0, ACCENT)));
+        pane.setSize(JBUI.scale(480), Short.MAX_VALUE);
+        scroll.setPreferredSize(new Dimension(JBUI.scale(500), Math.min(JBUI.scale(200), pane.getPreferredSize().height + JBUI.scale(14))));
+        return scroll;
+    }
+
     private void showThreads() {
         if (selected == null) return;
         var body = new StringJoiner("<hr>", "<html><body>", "</body></html>");
@@ -303,7 +322,7 @@ final class ReviewPanel extends JPanel {
                 closed++;
                 if (!resolved.isSelected()) continue;
             }
-            body.add(messages.get(i));
+            body.add(threadHtml(selected.threads().get(i), i, messages.get(i), false));
         }
         int shown = messages.size() - (resolved.isSelected() ? 0 : closed);
         if (shown == 0) body.add(messages.isEmpty() ? "No discussion yet" : "All threads resolved");

@@ -202,6 +202,16 @@ final class ServerChecks {
                 tree.display(changed, saved);
                 assert !tree.reviewed(second) && tree.nextAfter(first) == second;
                 tree.display(d, null);
+                var inline = (javax.swing.JScrollPane) panel.inlineThread(d, 0);
+                var reader = (javax.swing.JEditorPane) inline.getViewport().getView();
+                assert reader.getText().contains("Yes") && !reader.getText().contains("Show in diff");
+                var inlineDoc = (HTMLDocument) reader.getDocument();
+                var reply = inlineDoc.getIterator(HTML.Tag.A);
+                var replyEvent = new HyperlinkEvent(reader, HyperlinkEvent.EventType.ACTIVATED, null,
+                    reply.getAttributes().getAttribute(HTML.Attribute.HREF).toString(),
+                    inlineDoc.getCharacterElement(reply.getStartOffset()));
+                reader.fireHyperlinkUpdate(replyEvent);
+                assert clicks.removeFirst().equals("reply17");
                 var document = (HTMLDocument) panel.conversation.getDocument();
                 var link = document.getIterator(HTML.Tag.A);
                 link.next();
@@ -225,6 +235,8 @@ final class ServerChecks {
                 assert panel.selected == null && !panel.approve.isEnabled() && !panel.preview.isEnabled()
                     : "Stale controls for " + panel.number.getText() + " after selecting #" + pinned.id;
                 assert panel.number.getText().equals("#75");
+                reader.fireHyperlinkUpdate(replyEvent);
+                assert clicks.size() == 1;
                 panel.queue.setValueIsAdjusting(false);
                 assert loads.equals(List.of(pinned));
                 panel.search.setText("non-matching");

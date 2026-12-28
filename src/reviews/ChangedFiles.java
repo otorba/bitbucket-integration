@@ -60,8 +60,10 @@ final class ChangedFiles extends CheckboxTreeBase {
 
     private void updateNext() {
         next.setEnabled(hasNext(selectedFile()));
-        next.setToolTipText(reviewed.size() + " of " + nodes.size() + " files reviewed locally");
+        next.setToolTipText(progress());
     }
+
+    String progress() { return reviewed.size() + " of " + nodes.size() + " files reviewed locally"; }
 
     Change selectedFile() {
         var node = (CheckedTreeNode) getLastSelectedPathComponent();

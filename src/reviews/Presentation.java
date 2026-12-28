@@ -62,22 +62,27 @@ final class Presentation {
         return str(anchor, "path") + (anchor.has("line") ? ":" + str(anchor, "line") : "");
     }
 
-    // Only the controls added here can create links. Markdown and metadata are untrusted.
     static List<String> discussion(List<JsonObject> threads) {
         var result = new ArrayList<String>(threads.size());
         for (var thread : threads) {
             var html = new StringBuilder();
-            int index = result.size();
-            String path = location(thread);
-            if (!path.isBlank()) html.append("<p><code>").append(escape(path)).append("</code></p>");
             appendComment(html, thread);
-            html.append("<p><a href='reply/").append(index).append("'>Reply</a>");
-            if (!path.isBlank()) html.append(" &nbsp; <a href='diff/").append(index).append("'>Show in diff</a>");
-            if (!settled(thread)) html.append(" &nbsp; <a href='resolve/").append(index).append("'>Resolve</a>");
-            else html.append(" &nbsp; Resolved");
-            result.add(html.append("</p>").toString());
+            result.add(html.toString());
         }
         return result;
+    }
+
+    // Only plugin controls create links. Markdown and metadata are untrusted.
+    static String threadHtml(JsonObject thread, int index, String message, boolean inline) {
+        var html = new StringBuilder();
+        String path = location(thread);
+        if (!inline && !path.isBlank()) html.append("<p><code>").append(escape(path)).append("</code></p>");
+        if (inline && !object(thread, "anchor").has("line")) html.append("<p><b>File discussion</b></p>");
+        html.append(message).append("<p><a href='reply/").append(index).append("'>Reply</a>");
+        if (!inline && !path.isBlank()) html.append(" &nbsp; <a href='diff/").append(index).append("'>Show in diff</a>");
+        if (!settled(thread)) html.append(" &nbsp; <a href='resolve/").append(index).append("'>Resolve</a>");
+        else html.append(" &nbsp; Resolved");
+        return html.append("</p>").toString();
     }
 
     private static void appendComment(StringBuilder html, JsonObject comment) {

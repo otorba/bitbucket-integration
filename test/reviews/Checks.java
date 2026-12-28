@@ -1,6 +1,9 @@
 package reviews;
 
 import java.time.LocalDate;
+import com.intellij.diff.util.Side;
+import java.util.ArrayList;
+import java.util.function.BiConsumer;
 
 public class Checks {
     public static void main(String[] args) throws Exception {
@@ -19,8 +22,27 @@ public class Checks {
             {"author":{"displayName":"<img src=x>"},"anchor":{"path":"<a href='resolve/1'>"},
              "text":"**hello** [link](reply/7) <a href='resolve/8'>click</a>"}
             """).getAsJsonObject();
-        var feed = Presentation.discussion(java.util.List.of(comment)).getFirst();
+        var message = Presentation.discussion(java.util.List.of(comment)).getFirst();
+        var feed = Presentation.threadHtml(comment, 0, message, false);
         assert feed.contains("<strong>hello") && !feed.contains("<img") && feed.split("<a ").length == 4 : feed;
+        var inline = Presentation.threadHtml(comment, 0, message, true);
+        assert !inline.contains("Show in diff") && inline.contains("File discussion");
+        var anchors = new ArrayList<String>();
+        BiConsumer<Integer, String> compose = (line, kind) -> anchors.add(kind + ":" + line);
+        assert ReviewDiff.sourceLine(2, 8, compose);
+        assert ReviewDiff.sourceLine(-1, 0, compose);
+        assert ReviewDiff.sourceLine(9, -1, compose);
+        assert !ReviewDiff.sourceLine(-1, -1, compose);
+        assert anchors.equals(java.util.List.of("CONTEXT:9", "ADDED:1", "REMOVED:10"));
+        var rename = new Bitbucket.Change("MOVE", "new.txt", "old.txt");
+        var anchor = Pull.object(comment, "anchor");
+        anchor.addProperty("path", "old.txt");
+        assert !ReviewDiff.matches(rename, anchor);
+        anchor.addProperty("fileType", "FROM");
+        assert ReviewDiff.matches(rename, anchor) && ReviewDiff.side(rename, anchor) == Side.LEFT;
+        anchor.addProperty("orphaned", true);
+        assert !ReviewDiff.matches(rename, anchor);
+        System.out.println("Source lines, renamed paths and inline links passed");
         new ServerChecks().run();
     }
 }
