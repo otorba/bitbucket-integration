@@ -37,6 +37,7 @@ final class ServerChecks {
     private volatile String fullPage = CHANGE;
     private volatile String reviewedPage, nextReviewedPage;
     private volatile String rangeBase = "old";
+    private volatile String dashboard = REQUEST;
     private volatile String current = REQUEST, who = "alice", jira = """
         [{"key":"DEMO-123","fields":{"issuetype":{"name":"Story"},"priority":{"name":"Critical"},"status":{"name":"In progress"}}}]
         """;
@@ -62,7 +63,7 @@ final class ServerChecks {
             response = "{\"values\":[]}";
         }
         else if (path.contains("/dashboard/") && path.endsWith("start=0"))
-            response = "{\"values\":[" + REQUEST + "],\"isLastPage\":false,\"nextPageStart\":73}";
+            response = "{\"values\":[" + dashboard + "],\"isLastPage\":false,\"nextPageStart\":73}";
         else if (path.contains("/dashboard/") && path.endsWith("start=73"))
             response = "{\"values\":[" + REQUEST.replace("\"alice\"", "\"other\"") + "],\"isLastPage\":true}";
         else if (path.contains("jira-integration")) response = jira;
@@ -473,6 +474,18 @@ final class ServerChecks {
             assert p.newCommits && p.lastCandidate && p.build.equals("Build passed") && p.version().equals("blue");
             assert p.qa.equals("Test required") && p.priorityRank() == 1 && p.tasks == 1;
             assert calls.get(2).contains("role=REVIEWER") && calls.get(2).endsWith("start=73");
+            dashboard = REQUEST + "," + REQUEST.replace("42,", "43,").replace("train/blue", "train/green")
+                + "," + REQUEST.replace("42,", "44,").replace("head", "different");
+            for (int refresh = 0; refresh < 2; refresh++) {
+                int start = calls.size();
+                var shared = api.inbox();
+                var reads = calls.subList(start, calls.size());
+                assert shared.pulls().size() == 3 && shared.pulls().stream().allMatch(row -> row.build.equals("Build passed"));
+                assert reads.stream().filter(call -> call.contains("jira-integration")).count() == 1;
+                long builds = reads.stream().filter(call -> call.contains("/stats/")).count();
+                assert builds == 2 : "Two distinct heads made " + builds + " build requests during refresh " + refresh;
+            }
+            dashboard = REQUEST;
             for (String invalid : new String[]{null, "anonymous"}) {
                 who = invalid;
                 try { api.inbox(); throw new AssertionError("Missing authenticated identity"); }

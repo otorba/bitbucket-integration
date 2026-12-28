@@ -142,9 +142,17 @@ final class Bitbucket implements AutoCloseable {
                 break;
             }
         }
+        // The build endpoint is keyed by commit alone. A later refresh must see changes to running builds.
+        var builds = new HashMap<String, String>();
         for (var p : pulls) {
             settings.apply(p, issues.get(p.issue));
-            if (p.lastCandidate) p.build = build(p);
+            if (!p.lastCandidate) continue;
+            String status = builds.get(p.head);
+            if (status == null) {
+                status = build(p);
+                builds.put(p.head, status);
+            }
+            p.build = status;
         }
         return new Inbox(me, pulls, failed);
     }
