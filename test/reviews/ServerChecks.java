@@ -164,6 +164,11 @@ final class ServerChecks {
         var reverted = api.sinceReview(api.details(p), pages::add);
         assert pages.equals(List.of(1, 5)) && reverted.files().size() == 1
             && reverted.files().getFirst().path().equals("reverted.cs") : "Incomplete review comparison";
+        reviewedPage = "{\"isLastPage\":true,\"values\":null}";
+        try {
+            int incorrect = api.countSinceReview(p);
+            throw new AssertionError("Invalid reviewed file list produced a count of " + incorrect);
+        } catch (IOException expected) { assert expected.getMessage().contains("page"); }
         reviewedPage = nextReviewedPage;
         nextReviewedPage = null;
         checkCount(api, p, 0, 3);

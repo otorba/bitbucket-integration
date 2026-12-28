@@ -93,7 +93,8 @@ final class Bitbucket implements AutoCloseable {
         int start = 0;
         while (true) {
             var page = get(query + start).getAsJsonObject();
-            if (!page.has("values")) throw new IOException("Missing Bitbucket page");
+            var values = page.get("values");
+            if (values == null || !values.isJsonArray()) throw new IOException("Invalid Bitbucket page");
             if (!more.test(page)) return;
             if (page.has("isLastPage") && page.get("isLastPage").getAsBoolean()) return;
             int next = number(page, "nextPageStart");
