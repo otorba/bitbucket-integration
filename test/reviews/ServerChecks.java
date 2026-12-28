@@ -346,6 +346,29 @@ final class ServerChecks {
         for (var c : view.getComponents()) if (c instanceof java.awt.Container child) layout(child);
     }
 
+    private static void queueLayout(Pull p) {
+        var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
+        var queue = panel.queue;
+        queue.setSize(420, 270);
+        var renderer = queue.getCellRenderer();
+        int[] measured = {0};
+        queue.setCellRenderer((list, value, index, selected, focused) -> {
+            measured[0]++;
+            return renderer.getListCellRendererComponent(list, value, index, selected, focused);
+        });
+        var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+        long bytes = bean.getCurrentThreadAllocatedBytes();
+        long start = System.nanoTime();
+        panel.display(Collections.nCopies(500, p));
+        var last = queue.getCellBounds(499, 499);
+        System.out.printf(Locale.ROOT, "Queue of 500, layout renderer calls: %d, %.1f ms, %.3f MiB allocated on EDT%n",
+            measured[0], (System.nanoTime() - start) / 1e6, (bean.getCurrentThreadAllocatedBytes() - bytes) / 1048576.0);
+        assert last.height > 0 && last.width == queue.getWidth() && last.y == 499 * last.height : last;
+        assert measured[0] <= 2 : "Measured " + measured[0] + " cards for a fixed-height queue";
+        panel.display(List.of());
+        assert queue.getPrototypeCellValue() == null : "Disconnected queue retained a PR";
+    }
+
     private static void largeComparison(ChangedFiles tree, Bitbucket.Details d) {
         var files = new ArrayList<Bitbucket.Change>();
         for (int i = 0; i < 9000; i++) {
@@ -549,7 +572,7 @@ final class ServerChecks {
                 assert panel.queue.getModel().getSize() == 1;
                 panel.queue.setSelectedIndex(0);
                 assert !panel.approve.isEnabled();
-                panel.details(d, Presentation.markdown(p.description), Presentation.discussion(d.threads()), null);
+                panel.details(d, Presentation.markdown(d.pull().description), Presentation.discussion(d.threads()), null);
                 assert panel.tabs.indexOfTab("My drafts (0)") >= 0
                     : "No local draft queue on a loaded review, tabs: " + panel.tabs.getTabCount();
                 panel.showDrafts(reopened);
@@ -641,6 +664,7 @@ final class ServerChecks {
                 var changed = new Bitbucket.Details(p, "other-base", d.to(), d.files(), d.threads(), d.commits(), d.build(), d.linearSinceReview());
                 tree.display(changed, saved);
                 assert !tree.reviewed(second) && tree.nextAfter(first) == second;
+                queueLayout(p);
                 largeComparison(tree, d);
                 tree.display(d, null);
                 var inline = (javax.swing.JScrollPane) panel.inlineThread(d, 0);
@@ -663,7 +687,7 @@ final class ServerChecks {
                 assert clicks.equals(List.of("diff17")) : clicks;
                 var closed = d.threads().getFirst();
                 closed.addProperty("threadResolved", true);
-                panel.details(d, Presentation.markdown(p.description), Presentation.discussion(d.threads()), null);
+                panel.details(d, Presentation.markdown(d.pull().description), Presentation.discussion(d.threads()), null);
                 panel.conversation.fireHyperlinkUpdate(event);
                 assert clicks.size() == 1;
                 panel.resolved.doClick();
@@ -700,6 +724,10 @@ final class ServerChecks {
                 queueCounts(panel, approved, firstReview.pull(), caughtUp.pull(), pinned, draft);
                 System.out.println("Swing queue, filters, discussion, Markdown and selection checks passed");
             });
+            assert p.snapshot().equals("head/2/1") && p.age() > 0;
+            assert p.due.equals(java.time.LocalDate.of(2027, 2, 12));
+            assert p.description.isEmpty() && p.participants.isEmpty() : "Dashboard retained full PR details";
+            assert d.pull().description.contains("Deadline") && d.pull().participants.size() == 2;
             visibleCount(api);
             var move = d.files().getFirst();
             assert api.file(d, move).equals(new Bitbucket.FilePair("before", "after"));
@@ -719,6 +747,7 @@ final class ServerChecks {
             assert writes.isEmpty();
             api.vote(p, "NEEDS_WORK");
             assert calls.getLast().endsWith("/participants/alice-slug");
+            assert Pull.str(Pull.object(writes.getFirst(), "user"), "name").equals("alice");
             assert writes.getFirst().get("status").getAsString().equals("NEEDS_WORK");
             assert !writes.getFirst().get("approved").getAsBoolean();
             api.comment(p, "Fix", true, null, move, 7, "REMOVED");

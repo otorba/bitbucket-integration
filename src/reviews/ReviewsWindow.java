@@ -108,7 +108,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 .setContents(new StringSelection(host + link(ui.queue.getSelectedValue()))));
             ui.approve.addActionListener(e -> vote(ui.approve.getText(), ui.selected.pull().approved ? "UNAPPROVED" : "APPROVED"));
             ui.needs.addActionListener(e -> vote(ui.needs.getText(),
-                "NEEDS_WORK".equals(str(ui.selected.pull().mine, "status")) ? "UNAPPROVED" : "NEEDS_WORK"));
+                "NEEDS_WORK".equals(ui.selected.pull().status) ? "UNAPPROVED" : "NEEDS_WORK"));
             ui.drafts.submit.addActionListener(e -> submitReview());
             ui.drafts.add.addActionListener(e -> ui.comment.doClick());
             ui.drafts.edit.addActionListener(e -> compose(null, null, 0, "", ui.drafts.list.getSelectedIndex()));

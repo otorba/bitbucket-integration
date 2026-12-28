@@ -205,17 +205,21 @@ final class ReviewPanel extends JPanel {
     void render(boolean reload) {
         adjusting = true;
         String query = search.getText().strip().toLowerCase(Locale.ROOT);
-        var visible = pulls.stream().filter(p -> switch (filter.getSelectedIndex()) {
+        int group = filter.getSelectedIndex();
+        Object version = versions.getSelectedIndex() <= 0 ? null : versions.getSelectedItem();
+        var visible = pulls.stream().filter(p -> switch (group) {
             case 0 -> p.pinned || p.pending();
             case 2 -> p.draft;
             case 3 -> p.reviewed;
             case 4 -> p.approved;
             case 5 -> p.newCommits;
             default -> true;
-        }).filter(p -> versions.getSelectedIndex() <= 0 || p.version().equals(versions.getSelectedItem()))
+        }).filter(p -> version == null || p.version().equals(version))
           .filter(p -> query.isEmpty() || (p.key + " " + p.title + " " + p.source + " " + p.target + " " + p.author)
               .toLowerCase(Locale.ROOT).contains(query))
           .sorted(Pull.order(order.getSelectedIndex() == 1)).toArray(Pull[]::new);
+        // Every card has three single-line rows. Let Swing measure one at the current UI scale.
+        queue.setPrototypeCellValue(visible.length == 0 ? null : visible[0]);
         queue.setListData(visible);
         count.setText(visible.length + " of " + pulls.size() + " assigned");
         if (active != null) {
@@ -310,7 +314,7 @@ final class ReviewPanel extends JPanel {
         reviewers.setIcon(avatars);
         reviewers.setVisible(true);
         people.removeAll();
-        for (var entry : p.participants()) {
+        for (var entry : p.participants) {
             var person = entry.getAsJsonObject();
             String name = user(person);
             if (name.isBlank()) name = str(object(person, "user"), "name");
@@ -328,7 +332,7 @@ final class ReviewPanel extends JPanel {
         tabs.setTitleAt(3, "Commits (" + d.commits().size() + ")");
         comparison(d, saved);
         approve.setText(p.approved ? "Unapprove" : "Approve");
-        needs.setText("NEEDS_WORK".equals(str(p.mine, "status")) ? "Clear needs work" : "Needs work");
+        needs.setText("NEEDS_WORK".equals(p.status) ? "Clear needs work" : "Needs work");
         approve.setEnabled(!p.draft);
         needs.setEnabled(!p.draft);
         comment.setEnabled(true);

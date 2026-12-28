@@ -7,13 +7,15 @@ import java.util.regex.Pattern;
 
 final class Pull {
     private static final Pattern ISSUE = Pattern.compile("\\b[A-Z][A-Z0-9]+-\\d+\\b");
-    private final JsonObject data;
-    final String lastReviewed;
+    private final long created;
+    private final int comments, totalTasks;
+    private final boolean assigned;
+    final String lastReviewed, status, reviewerName, reviewerSlug, sourceProject, sourceRepo;
     final String me, project, repo, source, target, head, base, title, author, description, issue, key;
     final LocalDate due;
     final boolean draft, approved, newCommits, lastCandidate;
     final int id, approvals, reviewers, tasks;
-    final JsonObject mine;
+    final List<JsonElement> participants;
     String priority = "", qa = "", build = "", version;
     int priorityRank = Integer.MAX_VALUE;
     boolean pinned, reviewed;
@@ -22,10 +24,17 @@ final class Pull {
     static final int COUNT_UNAVAILABLE = -1;
 
     Pull(JsonObject data, String me) {
-        this.data = data;
+        this(data, me, false);
+    }
+
+    Pull(JsonObject data, String me, boolean details) {
         this.me = me;
         id = data.get("id").getAsInt();
+        created = data.get("createdDate").getAsLong();
         var from = object(data, "fromRef");
+        var origin = object(from, "repository");
+        sourceProject = str(object(origin, "project"), "key");
+        sourceRepo = str(origin, "slug");
         var to = object(data, "toRef");
         var repository = object(to, "repository");
         project = str(object(repository, "project"), "key");
@@ -38,14 +47,19 @@ final class Pull {
         key = project + "/" + repo + "#" + id;
         title = str(data, "title");
         author = user(object(data, "author"));
-        description = str(data, "description");
-        due = Deadline.parse(description);
+        // The dashboard only needs the deadline. Fetch the full text and reviewers on selection.
+        String text = str(data, "description");
+        due = details ? null : Deadline.parse(text);
+        description = details ? text : "";
         draft = data.has("draft") && data.get("draft").getAsBoolean();
         var match = ISSUE.matcher(source);
         issue = match.find() ? match.group() : "";
         var props = object(data, "properties");
         tasks = number(props, "openTaskCount");
-        var people = participants();
+        comments = number(props, "commentCount");
+        totalTasks = tasks + number(props, "resolvedTaskCount");
+        var people = array(data, "reviewers");
+        participants = details ? people.asList() : List.of();
         reviewers = people.size();
         JsonObject self = null;
         int yes = 0;
@@ -56,7 +70,11 @@ final class Pull {
             if (approved(reviewer)) yes++;
         }
         approvals = yes;
-        mine = self;
+        assigned = self != null && "OPEN".equals(str(data, "state"));
+        status = self == null ? "" : str(self, "status");
+        var user = self == null ? null : object(self, "user");
+        reviewerName = user == null ? "" : str(user, "name");
+        reviewerSlug = user == null ? "" : str(user, "slug");
         approved = self != null && approved(self);
         lastReviewed = self == null ? "" : str(self, "lastReviewedCommit");
         newCommits = !lastReviewed.isBlank() && !head.equals(lastReviewed);
@@ -65,11 +83,7 @@ final class Pull {
             !"CONFLICTED".equals(str(object(props, "mergeResult"), "outcome"));
     }
 
-    JsonObject repository(String ref) { return object(object(data, ref), "repository"); }
-
-    boolean assigned() {
-        return mine != null && "OPEN".equals(str(data, "state"));
-    }
+    boolean assigned() { return assigned; }
 
     String version() { return version; }
 
@@ -78,17 +92,12 @@ final class Pull {
             && base.equals(other.base) && lastReviewed.equals(other.lastReviewed);
     }
 
-    String snapshot() {
-        var props = object(data, "properties");
-        return head + "/" + number(props, "commentCount") + "/" + (tasks + number(props, "resolvedTaskCount"));
-    }
-
-    JsonArray participants() { return array(data, "reviewers"); }
+    String snapshot() { return head + "/" + comments + "/" + totalTasks; }
 
     boolean pending() { return !approved && !reviewed && !draft; }
 
     long age() {
-        return Duration.between(Instant.ofEpochMilli(data.get("createdDate").getAsLong()), Instant.now()).toDays();
+        return Duration.between(Instant.ofEpochMilli(created), Instant.now()).toDays();
     }
 
     int priorityRank() { return priorityRank; }
@@ -109,18 +118,19 @@ final class Pull {
     }
 
     static JsonObject object(JsonObject o, String name) {
-        return o.has(name) && o.get(name).isJsonObject() ? o.getAsJsonObject(name) : new JsonObject();
+        return o.get(name) instanceof JsonObject value ? value : new JsonObject();
     }
 
     static JsonArray array(JsonObject o, String name) {
-        return o.has(name) && o.get(name).isJsonArray() ? o.getAsJsonArray(name) : new JsonArray();
+        return o.get(name) instanceof JsonArray value ? value : new JsonArray();
     }
 
     static String str(JsonObject o, String name) {
-        return o.has(name) && o.get(name).isJsonPrimitive() ? o.get(name).getAsString() : "";
+        return o.get(name) instanceof JsonPrimitive value ? value.getAsString() : "";
     }
 
     static int number(JsonObject o, String name) {
-        return o.has(name) ? o.get(name).getAsInt() : 0;
+        var value = o.get(name);
+        return value == null ? 0 : value.getAsInt();
     }
 }

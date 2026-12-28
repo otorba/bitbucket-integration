@@ -57,7 +57,7 @@ final class Presentation {
         if (p.draft) flags.add("Draft");
         if (p.approved) flags.add("Approved");
         else if (p.reviewed) flags.add("Reviewed");
-        else if ("NEEDS_WORK".equals(str(p.mine, "status"))) flags.add("Needs work");
+        else if ("NEEDS_WORK".equals(p.status)) flags.add("Needs work");
         if (p.lastCandidate && "Build passed".equals(p.build)) flags.add("Last reviewer");
         if (!p.priority.isBlank()) flags.add(p.priority);
         if (!p.qa.isBlank()) flags.add(p.qa);

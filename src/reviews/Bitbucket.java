@@ -161,18 +161,18 @@ final class Bitbucket implements AutoCloseable {
         }
     }
 
-    private static String repository(JsonObject r) {
-        return "/projects/" + encode(str(object(r, "project"), "key")) + "/repos/" + encode(str(r, "slug"));
+    private static String repository(Pull p, boolean source) {
+        return "/projects/" + encode(source ? p.sourceProject : p.project) + "/repos/" + encode(source ? p.sourceRepo : p.repo);
     }
 
     static String link(Pull p) {
-        return "/projects/" + encode(p.project) + "/repos/" + encode(p.repo) + "/pull-requests/" + p.id;
+        return repository(p, false) + "/pull-requests/" + p.id;
     }
 
     private Pull check(Pull p) throws IOException, InterruptedException {
-        var current = new Pull(get(API + link(p)).getAsJsonObject(), p.me);
+        var current = new Pull(get(API + link(p)).getAsJsonObject(), p.me, true);
         if (!current.assigned() || !p.head.equals(current.head) || !p.base.equals(current.base) ||
-            p.draft != current.draft || !str(p.mine, "status").equals(str(current.mine, "status")))
+            p.draft != current.draft || !p.status.equals(current.status))
             throw new IOException("PR or reviewer changed. Refresh and review the current revision.");
         return current;
     }
@@ -264,7 +264,7 @@ final class Bitbucket implements AutoCloseable {
         throws IOException, InterruptedException {
         // Both immutable revisions are in the source repo, including the effective base of a fork PR.
         // Comparing the reviewed tip against that base excludes files inherited from the target.
-        String url = API + repository(p.repository("fromRef")) + "/compare/changes?from=" + encode(p.lastReviewed)
+        String url = API + repository(p, true) + "/compare/changes?from=" + encode(p.lastReviewed)
             + "&to=" + encode(base);
         var previous = new LinkedHashMap<String, Change>();
         var moves = new HashMap<String, String>();
@@ -372,10 +372,10 @@ final class Bitbucket implements AutoCloseable {
     }
 
     private String raw(Details d, Change change, boolean before) throws IOException, InterruptedException {
-        String ref = before && change.since.isEmpty() ? "toRef" : "fromRef";
+        boolean source = !before || !change.since.isEmpty();
         String path = before ? change.oldPath : change.path;
         String name = Arrays.stream(path.split("/")).map(Bitbucket::encode).collect(Collectors.joining("/"));
-        String url = API + repository(d.pull.repository(ref)) + "/raw/" + name + "?at=" + encode(before ? d.from : d.to);
+        String url = API + repository(d.pull, source) + "/raw/" + name + "?at=" + encode(before ? d.from : d.to);
         var res = request("GET", url, null, true);
         try (var stream = res.body()) {
             long length = res.headers().firstValueAsLong("Content-Length").orElse(8192);
@@ -400,16 +400,15 @@ final class Bitbucket implements AutoCloseable {
 
     void vote(Pull p, String status) throws IOException, InterruptedException {
         if (p.draft) throw new IOException("Cannot vote on a draft");
-        var user = object(p.mine, "user");
         var body = new JsonObject();
         var identity = new JsonObject();
-        identity.addProperty("name", str(user, "name"));
+        identity.addProperty("name", p.reviewerName);
         body.add("user", identity);
         body.addProperty("approved", status.equals("APPROVED"));
         body.addProperty("status", status);
         body.addProperty("lastReviewedCommit", p.head);
         validateWrite(p);
-        write("PUT", API + link(p) + "/participants/" + encode(str(user, "slug")), body);
+        write("PUT", API + link(p) + "/participants/" + encode(p.reviewerSlug), body);
     }
 
     void comment(Pull p, String text, boolean task, JsonObject parent, Change file, int line, String type)
