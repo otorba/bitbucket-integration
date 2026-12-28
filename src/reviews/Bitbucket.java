@@ -161,9 +161,26 @@ final class Bitbucket implements AutoCloseable {
         return current;
     }
 
-    record Change(String type, String path, String oldPath, String since, String until) {}
+    record Change(String type, String path, String oldPath, String since, String until, String contentId, boolean executable) {
+        private static Change read(JsonObject item, String since, String until, boolean compareContent) {
+            String path = str(object(item, "path"), "toString");
+            String old = item.has("srcPath") ? str(object(item, "srcPath"), "toString") : "";
+            return new Change(str(item, "type"), path, old.isEmpty() ? path : old, since, until,
+                compareContent ? str(item, "contentId") : "", compareContent && "true".equals(str(item, "executable")));
+        }
 
-    record Details(Pull pull, String from, String to, List<Change> files, List<JsonObject> threads, List<String> commits, String build) {}
+        // A copy introduces a new file without removing its source.
+        private String origin() { return type.equals("MOVE") ? oldPath : path; }
+
+        private boolean sameFile(Change before) {
+            if (type.equals("DELETE") || before.type.equals("DELETE")) return type.equals(before.type);
+            return path.equals(before.path) && !contentId.isEmpty() && contentId.equals(before.contentId)
+                && executable == before.executable;
+        }
+    }
+
+    record Details(Pull pull, String from, String to, List<Change> files, List<JsonObject> threads, List<String> commits, String build,
+                   boolean linearSinceReview) {}
     record FilePair(String before, String after) {}
 
     Details details(Pull p) throws IOException, InterruptedException {
@@ -180,13 +197,21 @@ final class Bitbucket implements AutoCloseable {
             }
         });
         var commits = new ArrayList<String>();
+        // Prove the path back to the review is linear using the PR commit pages already needed by the UI.
+        String[] ancestor = {current.head};
         pages(url + "/commits", 100, page -> {
             for (var item : array(page, "values")) {
                 var c = item.getAsJsonObject();
+                if (!current.lastReviewed.isEmpty() && !current.lastReviewed.equals(ancestor[0])
+                        && ancestor[0].equals(str(c, "id"))) {
+                    var parents = array(c, "parents");
+                    ancestor[0] = parents.size() == 1 ? str(parents.get(0).getAsJsonObject(), "id") : "";
+                }
                 commits.add(str(c, "displayId") + "   " + str(object(c, "author"), "name") + "\n" + str(c, "message"));
             }
         });
-        return changes(current, "", new ArrayList<>(threads.values()), commits, build(p), count -> {});
+        return changes(current, "", new ArrayList<>(threads.values()), commits, build(p), count -> {},
+            !current.lastReviewed.isEmpty() && current.lastReviewed.equals(ancestor[0]));
     }
 
     Details sinceReview(Details full, IntConsumer progress) throws IOException, InterruptedException {
@@ -195,11 +220,55 @@ final class Bitbucket implements AutoCloseable {
         if (!current.lastReviewed.equals(full.pull.lastReviewed))
             throw new IllegalStateException("Your last review changed. Refresh first.");
         if (!current.newCommits)
-            return new Details(current, current.head, current.head, List.of(), full.threads, full.commits, full.build);
-        return changes(current, current.lastReviewed, full.threads, full.commits, full.build, progress);
+            return new Details(current, current.head, current.head, List.of(), full.threads, full.commits, full.build, true);
+        if (full.linearSinceReview)
+            return changes(current, current.lastReviewed, full.threads, full.commits, full.build, progress, true);
+        return compareReviews(current, full, progress);
     }
 
-    private Details changes(Pull p, String since, List<JsonObject> threads, List<String> commits, String build, IntConsumer progress)
+    private Details compareReviews(Pull p, Details full, IntConsumer progress) throws IOException, InterruptedException {
+        // Both immutable revisions are in the source repo, including the effective base of a fork PR.
+        // Comparing the reviewed tip against that base excludes files inherited from the target.
+        String url = API + repository(p.repository("fromRef")) + "/compare/changes?from=" + encode(p.lastReviewed)
+            + "&to=" + encode(full.from);
+        var previous = new LinkedHashMap<String, Change>();
+        pages(url, 500, page -> {
+            for (var item : array(page, "values")) {
+                var old = Change.read(item.getAsJsonObject(), "", p.lastReviewed, true);
+                previous.put(old.origin(), old);
+            }
+            progress.accept(previous.size());
+        });
+
+        var files = new ArrayList<Change>();
+        for (var file : full.files) {
+            var old = previous.remove(file.origin());
+            if (old != null && file.sameFile(old)) continue;
+            String type = file.type;
+            String before = file.oldPath;
+            String after = file.path;
+            if (old != null) {
+                before = old.path;
+                if (old.type.equals("DELETE")) type = "ADD";
+                else if (type.equals("DELETE")) after = before;
+                else type = before.equals(after) ? "MODIFY" : "MOVE";
+            }
+            files.add(new Change(type, after, before, p.lastReviewed, p.head, "", false));
+        }
+        // A reverted change disappears from the current PR but still needs to be reviewed.
+        for (var old : previous.values()) {
+            String type = switch (old.type) {
+                case "ADD", "COPY" -> "DELETE";
+                case "DELETE" -> "ADD";
+                default -> old.type;
+            };
+            files.add(new Change(type, old.origin(), old.path, p.lastReviewed, p.head, "", false));
+        }
+        return new Details(p, p.lastReviewed, p.head, files, full.threads, full.commits, full.build, false);
+    }
+
+    private Details changes(Pull p, String since, List<JsonObject> threads, List<String> commits, String build, IntConsumer progress,
+                            boolean linearSinceReview)
         throws IOException, InterruptedException {
         String url = API + link(p);
         var files = new ArrayList<Change>();
@@ -211,15 +280,11 @@ final class Bitbucket implements AutoCloseable {
                 || base[0] != null && !from.equals(base[0]))
                 throw new IllegalStateException("Changes no longer match the selected revision. Refresh.");
             base[0] = from;
-            for (var item : array(page, "values")) {
-                var c = item.getAsJsonObject();
-                String path = str(object(c, "path"), "toString");
-                String old = c.has("srcPath") ? str(object(c, "srcPath"), "toString") : "";
-                files.add(new Change(str(c, "type"), path, old.isEmpty() ? path : old, since, p.head));
-            }
+            for (var item : array(page, "values"))
+                files.add(Change.read(item.getAsJsonObject(), since, p.head, p.newCommits && !linearSinceReview));
             progress.accept(files.size());
         });
-        return new Details(p, base[0], p.head, files, threads, commits, build);
+        return new Details(p, base[0], p.head, files, threads, commits, build, linearSinceReview);
     }
 
     FilePair file(Details d, Change change) throws IOException, InterruptedException {

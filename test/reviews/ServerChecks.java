@@ -33,6 +33,8 @@ final class ServerChecks {
         """;
     private volatile int failAt;
     private volatile int rangeSize;
+    private volatile String fullPage = CHANGE;
+    private volatile String reviewedPage;
     private volatile String rangeBase = "old";
     private volatile String current = REQUEST, who = "alice", jira = """
         [{"key":"DEMO-123","fields":{"issuetype":{"name":"Story"},"priority":{"name":"Critical"},"status":{"name":"In progress"}}}]
@@ -66,10 +68,16 @@ final class ServerChecks {
         else if (path.contains("/stats/")) response = "{\"successful\":1,\"failed\":0,\"inProgress\":0}";
         else if (path.endsWith("/pull-requests/42")) response = current;
         else if (path.contains("/activities?")) response = THREAD;
-        else if (path.contains("/commits?")) response = "{\"values\":[],\"isLastPage\":true}";
+        else if (path.contains("/commits?")) response = reviewedPage == null ? """
+            {"values":[{"id":"head","parents":[{"id":"old"}]}],"isLastPage":true}
+            """ : """
+            {"values":[{"id":"head","parents":[{"id":"feature"},{"id":"mergebase"}]},
+              {"id":"feature","parents":[{"id":"old"}]},{"id":"old","parents":[{"id":"prior-base"}]}],"isLastPage":true}
+            """;
+        else if (path.contains("/DEV/repos/fork/compare/changes?from=old&to=mergebase&")) response = reviewedPage;
         else if (path.contains("/changes?") && path.contains("changeScope=RANGE") &&
                  path.contains("sinceId=old") && path.contains("untilId=head")) response = rangePage(path);
-        else if (path.contains("/changes?")) response = CHANGE;
+        else if (path.contains("/changes?")) response = fullPage;
         else if (path.endsWith("/DEV/repos/fork/raw/old.md?at=old")) response = "last reviewed";
         else if (path.endsWith("/DEMO/repos/repo/raw/old.md?at=mergebase")) response = "before";
         else if (path.endsWith("/DEV/repos/fork/raw/doc/new%20%231.md?at=head")) response = "after";
@@ -81,6 +89,11 @@ final class ServerChecks {
     }
 
     private String rangePage(String path) throws IOException {
+        if (reviewedPage != null) return """
+            {"fromHash":"old","toHash":"head","isLastPage":true,"values":[
+                {"type":"MODIFY","path":{"toString":"popup.cs"}},
+                {"type":"MODIFY","path":{"toString":"unrelated.wwu"}}]}
+            """;
         if (rangeSize == 0) return """
                 {"fromHash":"%s","toHash":"head","isLastPage":true,"values":[
                 {"type":"MOVE","path":{"toString":"doc/new #1.md"},"srcPath":{"toString":"old.md"}}]}
@@ -103,6 +116,55 @@ final class ServerChecks {
             """.formatted(end == rangeSize, end, values);
     }
 
+    private void mergedTarget(Bitbucket api, Pull p) throws Exception {
+        String unchanged = """
+            {"type":"MODIFY","path":{"toString":"logic.cs"},"contentId":"logic"},
+            {"type":"MODIFY","path":{"toString":"feature.cs"},"contentId":"feature"},
+            {"type":"ADD","path":{"toString":"test.cs"},"contentId":"tests"},
+            {"type":"DELETE","path":{"toString":"obsolete.cs"}}
+            """;
+        reviewedPage = """
+            {"isLastPage":true,"values":[%s]}
+            """.formatted(unchanged);
+        fullPage = """
+            {"fromHash":"mergebase","toHash":"head","isLastPage":true,"values":[%s,
+                {"type":"MODIFY","path":{"toString":"popup.cs"},"contentId":"popup"}]}
+            """.formatted(unchanged);
+        var full = api.details(p);
+        assert full.files().size() == 5;
+        int before = calls.size();
+        var result = api.sinceReview(full, ignored -> {});
+        assert result.files().size() == 1 && result.files().getFirst().path().equals("popup.cs")
+            : "Included target branch files: " + result.files();
+        assert result.from().equals("old") && result.to().equals("head");
+        assert calls.size() == before + 2 && calls.getLast().contains("/DEV/repos/fork/compare/changes?from=old&to=mergebase&")
+            : "Expected a PR check and a reviewed file list, got " + calls.subList(before, calls.size());
+        fullPage = """
+            {"fromHash":"mergebase","toHash":"head","isLastPage":true,"values":[%s]}
+            """.formatted(unchanged);
+        assert api.sinceReview(api.details(p), ignored -> {}).files().isEmpty() : "Target-only merge";
+
+        reviewedPage = """
+            {"isLastPage":true,"values":[
+                {"type":"ADD","path":{"toString":"temp"},"contentId":"temp"},
+                {"type":"DELETE","path":{"toString":"restore"}},
+                {"type":"MODIFY","path":{"toString":"undo"},"contentId":"edit"},
+                {"type":"MOVE","srcPath":{"toString":"start"},"path":{"toString":"middle"},"contentId":"same"},
+                {"type":"MODIFY","path":{"toString":"conflict"},"contentId":"before"}]}
+            """;
+        fullPage = """
+            {"fromHash":"mergebase","toHash":"head","isLastPage":true,"values":[
+                {"type":"MOVE","srcPath":{"toString":"start"},"path":{"toString":"end"},"contentId":"same"},
+                {"type":"MODIFY","path":{"toString":"conflict"},"contentId":"resolution"}]}
+            """;
+        var revised = api.sinceReview(api.details(p), ignored -> {});
+        assert revised.files().stream().map(f -> f.type() + " " + f.oldPath() + " " + f.path()).toList()
+            .equals(List.of("MOVE middle end", "MODIFY conflict conflict", "DELETE temp temp",
+                "ADD restore restore", "MODIFY undo undo")) : revised.files();
+        reviewedPage = null;
+        fullPage = CHANGE;
+    }
+
     private static void layout(java.awt.Container view) {
         view.doLayout();
         for (var c : view.getComponents()) if (c instanceof java.awt.Container child) layout(child);
@@ -112,9 +174,9 @@ final class ServerChecks {
         var files = new ArrayList<Bitbucket.Change>();
         for (int i = 0; i < 9000; i++) {
             String path = "folder-" + (i % 300) + "/file-" + i + ".java";
-            files.add(new Bitbucket.Change("MODIFY", path, path, d.from(), d.to()));
+            files.add(new Bitbucket.Change("MODIFY", path, path, d.from(), d.to(), "", false));
         }
-        var range = new Bitbucket.Details(d.pull(), d.from(), d.to(), files, d.threads(), d.commits(), d.build());
+        var range = new Bitbucket.Details(d.pull(), d.from(), d.to(), files, d.threads(), d.commits(), d.build(), d.linearSinceReview());
         var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
         long bytes = bean.getCurrentThreadAllocatedBytes();
         long start = System.nanoTime();
@@ -198,6 +260,7 @@ final class ServerChecks {
             jira = "{\"errors\":[{}]}";
             var fallback = api.inbox();
             assert fallback.jiraFailed() && fallback.pulls().getFirst().qa.equals("QA unknown");
+            mergedTarget(api, p);
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
             var counts = new ArrayList<Integer>();
@@ -348,7 +411,7 @@ final class ServerChecks {
                 tree.save(prefs, "files", d);
                 tree.display(d, prefs.getList("files"));
                 assert !tree.reviewed(second) : "Last cleared file returned on reload: " + tree.progress();
-                var changed = new Bitbucket.Details(p, "other-base", d.to(), d.files(), d.threads(), d.commits(), d.build());
+                var changed = new Bitbucket.Details(p, "other-base", d.to(), d.files(), d.threads(), d.commits(), d.build(), d.linearSinceReview());
                 tree.display(changed, saved);
                 assert !tree.reviewed(second) && tree.nextAfter(first) == second;
                 largeComparison(tree, d);
