@@ -13,7 +13,6 @@ final class DraftPanel extends JPanel {
     final JBList<Drafts.Entry> list = new JBList<>();
     final JTextArea preview = new JTextArea();
     private Drafts store;
-    private final JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEADING));
 
     DraftPanel() {
         super(new BorderLayout());
@@ -34,12 +33,15 @@ final class DraftPanel extends JPanel {
         split.getLeftComponent().setPreferredSize(JBUI.size(210, 100));
         split.getRightComponent().setPreferredSize(JBUI.size(340, 100));
         add(split);
+        var bar = new JPanel(new FlowLayout(FlowLayout.LEADING));
         bar.add(add);
         bar.add(edit);
         bar.add(discard);
         bar.add(submit);
         add(bar, BorderLayout.SOUTH);
-        list.addListSelectionListener(e -> selection());
+        list.addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) selection();
+        });
         selection();
     }
 
@@ -47,15 +49,19 @@ final class DraftPanel extends JPanel {
         this.store = store;
         submit.setEnabled(!entries.isEmpty() && entries.stream().allMatch(entry -> store.warning(entry).isEmpty()));
         int previous = list.getSelectedIndex();
-        list.setListData(entries.toArray(Drafts.Entry[]::new));
-        if (!entries.isEmpty()) list.setSelectedIndex(Math.clamp(previous, 0, entries.size() - 1));
-        selection();
+        list.setValueIsAdjusting(true);
+        try {
+            list.setListData(entries.toArray(Drafts.Entry[]::new));
+            if (!entries.isEmpty()) list.setSelectedIndex(Math.clamp(previous, 0, entries.size() - 1));
+        } finally {
+            list.setValueIsAdjusting(false);
+        }
     }
 
     private void selection() {
         var entry = list.getSelectedValue();
         String warning = entry == null ? "" : store.warning(entry);
-        preview.setText(entry == null ? "" : (warning.isEmpty() ? "" : warning + "\n\n") + entry.text());
+        preview.setText(entry == null ? "" : warning.isEmpty() ? entry.text() : warning + "\n\n" + entry.text());
         preview.setCaretPosition(0);
         edit.setEnabled(entry != null);
         discard.setEnabled(entry != null);

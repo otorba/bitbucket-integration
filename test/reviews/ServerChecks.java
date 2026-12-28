@@ -537,6 +537,19 @@ final class ServerChecks {
             var storage = new com.intellij.ide.util.AppPropertyService();
             var drafts = new Drafts(storage, "server/alice/", p);
             int beforeDraft = calls.size();
+            var batch = new Drafts(storage, "batch/", p);
+            for (int i = 0; i < 100; i++)
+                batch.add(Bitbucket.commentBody("Draft " + i + " " + "x".repeat(500), false, null, null, 0, ""));
+            var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+            long startBytes = bean.getCurrentThreadAllocatedBytes();
+            int total = 0;
+            for (int i = 0; i < 1000; i++) total += batch.size();
+            assert total == 100000;
+            long countBytes = bean.getCurrentThreadAllocatedBytes() - startBytes;
+            String bulkPreview = batch.preview();
+            System.out.printf(Locale.ROOT, "100 drafts: %,d bytes for 1,000 counts, %,d bytes for batch preview%n",
+                countBytes, bean.getCurrentThreadAllocatedBytes() - startBytes - countBytes);
+            assert bulkPreview.startsWith("General comment\nDraft 0 ") && bulkPreview.contains("\n\nGeneral comment\nDraft 99 ");
             drafts.add(Bitbucket.commentBody("Draft one", true, null, d.files().getFirst(), 7, "REMOVED"));
             drafts.add(Bitbucket.commentBody("Reply", false, d.threads().getFirst(), null, 0, ""));
             var reopened = new Drafts(storage, "server/alice/", p);
@@ -575,7 +588,16 @@ final class ServerChecks {
                 panel.details(d, Presentation.markdown(d.pull().description), new Presentation.Discussion(d.threads()), null);
                 assert panel.tabs.indexOfTab("My drafts (0)") >= 0
                     : "No local draft queue on a loaded review, tabs: " + panel.tabs.getTabCount();
+                int[] inserts = {0};
+                panel.drafts.preview.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                    public void insertUpdate(javax.swing.event.DocumentEvent e) { inserts[0]++; }
+                    public void removeUpdate(javax.swing.event.DocumentEvent e) {}
+                    public void changedUpdate(javax.swing.event.DocumentEvent e) {}
+                });
                 panel.showDrafts(reopened);
+                assert inserts[0] == 1 : "Rendered a single draft " + inserts[0] + " times";
+                panel.showDrafts(reopened);
+                assert inserts[0] == 2 && panel.drafts.list.getSelectedIndex() == 0;
                 assert panel.tabs.indexOfTab("My drafts (1)") >= 0;
                 assert panel.drafts.preview.getText().contains("Updated") && panel.drafts.edit.isEnabled();
                 assert panel.drafts.discard.isEnabled();

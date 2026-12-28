@@ -398,7 +398,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             if (busy) return;
             var store = drafts;
             var p = ui.selected.pull();
-            int count = store.entries().size();
+            int count = store.size();
             var preview = new JTextArea(store.preview(), 14, 62);
             preview.setLineWrap(true);
             preview.setWrapStyleWord(true);
@@ -421,7 +421,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 busy = false;
                 if (drafts == store) ui.showDrafts(store);
                 showError(error);
-                ui.status.setText("Submission stopped. " + store.entries().size() + " drafts retained. " + ui.status.getText());
+                ui.status.setText("Submission stopped. " + store.size() + " drafts retained. " + ui.status.getText());
             });
         }
 
@@ -539,7 +539,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }
 
             private void updateProgress() {
-                showDrafts.setText("My drafts (" + drafts.entries().size() + ")");
+                showDrafts.setText("My drafts (" + drafts.size() + ")");
                 checked.setSelected(ui.files.reviewed(file));
                 next.setEnabled(ui.files.hasNext(file));
                 progress.setText(ui.files.progress());

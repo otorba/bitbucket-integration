@@ -72,6 +72,10 @@ final class Drafts {
         prefs.setValue(deliveryKey, value, 0);
     }
 
+    int size() {
+        synchronized (Drafts.class) { return items.size(); }
+    }
+
     List<Entry> entries() {
         synchronized (Drafts.class) { return List.copyOf(items); }
     }
@@ -85,9 +89,11 @@ final class Drafts {
     }
 
     String preview() {
-        var result = new StringJoiner("\n\n");
+        var result = new StringJoiner("");
         for (var entry : entries()) {
-            result.add((entry.task() ? "Blocking task  ·  " : "") + entry.target() + "\n" + entry.text());
+            if (result.length() > 0) result.add("\n\n");
+            if (entry.task()) result.add("Blocking task  ·  ");
+            result.add(entry.target()).add("\n").add(entry.text());
         }
         return result.toString();
     }
