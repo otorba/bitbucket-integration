@@ -44,7 +44,7 @@ All example values are fictional. You can list multiple servers. Each profile is
 * QA applies to the listed issue types or issues with a nonempty array in `testRequiredField`. Leave both settings out to display priority alone. A matching status name or ID clears the warning. An optional single-select field can also clear it when its option ID matches. Supply `validationField` and `validationOption` together.
 * An unavailable Jira connection leaves the queue usable. A missing issue on a configured QA target displays **QA unknown**.
 
-## Scope of 0.3.0
+## Scope of 0.3.1
 
 Targets Rider 2026.1 (RD-261). Dates are inferred from the description and should be checked against the author's text.
 

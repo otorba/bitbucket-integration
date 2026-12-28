@@ -56,6 +56,7 @@ final class ReviewPanel extends JPanel {
     private List<Pull> pulls = List.of();
     private List<String> messages = List.of();
     private boolean adjusting;
+    private Pull active;
     private final Consumer<Pull> select;
     Details selected;
 
@@ -77,7 +78,8 @@ final class ReviewPanel extends JPanel {
         queue.getEmptyText().setText("No matching reviews");
         queue.setCellRenderer(new Card());
         queue.addListSelectionListener(e -> {
-            if (!adjusting && !e.getValueIsAdjusting()) changeSelection();
+            // Rider can keep a single selection adjusting across focus changes.
+            if (!adjusting && active != queue.getSelectedValue()) changeSelection();
         });
         for (var combo : List.of(filter, versions, order)) combo.addActionListener(e -> { if (!adjusting) render(false); });
         search.getDocument().addDocumentListener(new DocumentListener() {
@@ -171,7 +173,6 @@ final class ReviewPanel extends JPanel {
 
     void render(boolean reload) {
         adjusting = true;
-        var active = queue.getSelectedValue();
         String query = search.getText().strip().toLowerCase(Locale.ROOT);
         var visible = pulls.stream().filter(p -> switch (filter.getSelectedIndex()) {
             case 0 -> p.pinned || p.pending();
@@ -206,8 +207,9 @@ final class ReviewPanel extends JPanel {
     }
 
     private void changeSelection() {
+        active = queue.getSelectedValue();
         clear();
-        var p = queue.getSelectedValue();
+        var p = active;
         if (p != null) {
             header.setVisible(true);
             empty.setText("");
@@ -227,6 +229,8 @@ final class ReviewPanel extends JPanel {
 
     private void clear() {
         selected = null;
+        for (var b : List.of(pin, review, mark, copy, open, approve, needs, comment, diff, preview, inline))
+            b.setEnabled(false);
         actions.setVisible(false);
         people.setVisible(false);
         people.removeAll();
@@ -242,8 +246,6 @@ final class ReviewPanel extends JPanel {
         files.display(List.of());
         messages = List.of();
         conversation.setText("");
-        for (var b : List.of(pin, review, mark, copy, open, approve, needs, comment, diff, preview, inline))
-            b.setEnabled(false);
     }
 
     void details(Details d, String html, List<String> messages) {
@@ -256,7 +258,7 @@ final class ReviewPanel extends JPanel {
             case "Build failed" -> RED;
             default -> MUTED;
         });
-        int n = queue.getSelectedValue().tasks;
+        int n = active.tasks;
         tasks.setText(n == 0 ? "" : n + (n == 1 ? " open task" : " open tasks"));
         reviewers.setText(p.approvals + "/" + p.reviewers + " approved ▾");
         var avatars = new Initials(p.reviewers);

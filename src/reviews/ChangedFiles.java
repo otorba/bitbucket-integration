@@ -73,6 +73,7 @@ final class ChangedFiles extends JTree {
                 boolean expanded, boolean leaf, int row, boolean focus) {
             var value = ((DefaultMutableTreeNode) node).getUserObject();
             super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, focus);
+            setBackgroundNonSelectionColor(tree.getBackground());
             if (value instanceof Change file) {
                 String name = file.path().substring(file.path().lastIndexOf('/') + 1);
                 String from = file.oldPath().equals(file.path()) ? "" : "   ← " + file.oldPath();

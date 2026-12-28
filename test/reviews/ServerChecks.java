@@ -140,7 +140,8 @@ final class ServerChecks {
             assert d.files().size() == 3 && d.threads().size() == 1;
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 var clicks = new ArrayList<String>();
-                var panel = new ReviewPanel(ignored -> {}, (action, thread) -> clicks.add(action + thread.get("id")));
+                var loads = new ArrayList<Pull>();
+                var panel = new ReviewPanel(loads::add, (action, thread) -> clicks.add(action + thread.get("id")));
                 panel.status.setText("");
                 assert !panel.status.isVisible();
                 var pinned = new Pull(JsonParser.parseString(REQUEST.replace("42,", "75,")).getAsJsonObject(), "alice");
@@ -157,6 +158,10 @@ final class ServerChecks {
                 assert panel.count.getText().equals("1 of 3 assigned") : panel.count.getText();
                 assert panel.number.getText().equals("#42") && panel.people.getComponentCount() == 2;
                 assert panel.reviewers.getText().startsWith("1/2 approved");
+                assert ((javax.swing.JLabel) panel.people.getComponent(1)).getText().contains("Approved");
+                assert panel.actions.getComponent(0) == panel.comment && panel.actions.getComponent(1) == panel.needs
+                    && panel.actions.getComponent(2) == panel.approve && panel.actions.getComponent(4) == panel.mark;
+                assert panel.actions.getComponent(6) == panel.copy && panel.actions.getComponent(7) == panel.open;
                 assert panel.files.selectedFile().equals(d.files().getFirst());
                 assert panel.approve.isEnabled() && panel.preview.isEnabled();
                 assert panel.conversation.getText().contains("plan.md:2") && panel.conversation.getText().contains("Yes");
@@ -193,6 +198,15 @@ final class ServerChecks {
                 assert panel.conversation.getText().contains("Yes") && !panel.conversation.getText().contains("resolve/");
                 panel.resolved.doClick();
                 assert panel.conversation.getText().contains("All threads resolved") && !panel.conversation.getText().contains("href=");
+                panel.search.setText("");
+                loads.clear();
+                panel.queue.setValueIsAdjusting(true);
+                panel.queue.setSelectedValue(pinned, false);
+                assert panel.selected == null && !panel.approve.isEnabled() && !panel.preview.isEnabled()
+                    : "Stale controls for " + panel.number.getText() + " after selecting #" + pinned.id;
+                assert panel.number.getText().equals("#75");
+                panel.queue.setValueIsAdjusting(false);
+                assert loads.equals(List.of(pinned));
                 panel.search.setText("non-matching");
                 assert panel.selected == null && !panel.comment.isEnabled() && !panel.approve.isEnabled();
                 panel.search.setText("");
