@@ -103,6 +103,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             ui.approve.addActionListener(e -> vote(ui.approve.getText(), ui.selected.pull().approved ? "UNAPPROVED" : "APPROVED"));
             ui.needs.addActionListener(e -> vote(ui.needs.getText(),
                 "NEEDS_WORK".equals(str(ui.selected.pull().mine, "status")) ? "UNAPPROVED" : "NEEDS_WORK"));
+            ui.drafts.submit.addActionListener(e -> submitReview());
             ui.drafts.add.addActionListener(e -> ui.comment.doClick());
             ui.drafts.edit.addActionListener(e -> compose(null, null, 0, "", ui.drafts.list.getSelectedIndex()));
             ui.drafts.discard.addActionListener(e -> {
@@ -327,7 +328,10 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             } : type);
             var form = new ArrayList<Object>();
             form.add(label(p.key + "   " + p.title));
-            if (existing != null) form.add(label(existing.target()));
+            if (existing != null) {
+                form.add(label(existing.target()));
+                if (!drafts.warning(existing).isEmpty()) form.add(label(drafts.warning(existing)));
+            }
             if (parent != null) form.add(label("Reply to thread #" + str(parent, "id")));
             if (file != null) {
                 form.add(label(file.path()));
@@ -337,7 +341,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }
             form.add(new JScrollPane(text));
             form.add(task);
-            form.add(label("Drafts stay in Rider. Only Post now sends to " + host + " as " + p.me + "."));
+            if (existing == null) form.add(label("Drafts stay in Rider. Only Post now sends to " + host + " as " + p.me + "."));
             Object[] choices = existing == null ? new Object[]{"Save draft", "Cancel", "Post now"}
                 : new Object[]{"Save changes", "Cancel"};
             int previous = selection;
@@ -351,6 +355,37 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             if (existing != null) changeDrafts(() -> drafts.edit(index, message, blocker));
             else if (choice == 0) changeDrafts(() -> drafts.add(commentBody(message, blocker, parent, file, at, kind)));
             else submit(() -> { api.comment(p, message, blocker, parent, file, at, kind); return null; });
+        }
+
+        private void submitReview() {
+            if (busy) return;
+            var store = drafts;
+            var p = ui.selected.pull();
+            int count = store.entries().size();
+            var preview = new JTextArea(store.preview(), 14, 62);
+            preview.setLineWrap(true);
+            preview.setWrapStyleWord(true);
+            preview.setEditable(false);
+            preview.setCaretPosition(0);
+            var form = new Object[]{label(p.key + "   " + p.title), label(p.source + " → " + p.target), label(p.head),
+                new JScrollPane(preview), label("Posting as " + p.me + " on " + host),
+                "Comments post one at a time. Submission stops on the first failure. Your vote stays unchanged."};
+            var choices = new Object[]{"Post " + count + (count == 1 ? " comment" : " comments"), "Cancel"};
+            if (JOptionPane.showOptionDialog(owner(), form, "Submit review", JOptionPane.DEFAULT_OPTION,
+                    JOptionPane.PLAIN_MESSAGE, null, choices, choices[1]) != 0 || busy || drafts != store) return;
+            busy = true;
+            ui.drafts.submit.setEnabled(false);
+            ui.status.setText("Submitting comments…");
+            background(() -> { store.submit(api); return null; }, ignored -> {
+                busy = false;
+                if (drafts == store) ui.showDrafts(store);
+                refresh();
+            }, error -> {
+                busy = false;
+                if (drafts == store) ui.showDrafts(store);
+                showError(error);
+                ui.status.setText("Submission stopped. " + store.entries().size() + " drafts retained. " + ui.status.getText());
+            });
         }
 
         private void submit(Callable<Void> operation) {

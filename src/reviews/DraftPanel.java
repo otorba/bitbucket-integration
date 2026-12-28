@@ -9,8 +9,10 @@ import java.util.List;
 
 final class DraftPanel extends JPanel {
     final JButton add = new JButton("New comment…"), edit = new JButton("Edit…"), discard = new JButton("Discard…");
+    final JButton submit = new JButton("Submit review…");
     final JBList<Drafts.Entry> list = new JBList<>();
     final JTextArea preview = new JTextArea();
+    private Drafts store;
     private final JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEADING));
 
     DraftPanel() {
@@ -20,7 +22,7 @@ final class DraftPanel extends JPanel {
         var renderer = new DefaultListCellRenderer();
         renderer.putClientProperty("html.disable", true);
         list.setCellRenderer((source, entry, index, selected, focused) -> {
-            String title = (entry.task() ? "Task  ·  " : "") + entry.target();
+            String title = (store.warning(entry).isEmpty() ? "" : "⚠  ") + (entry.task() ? "Task  ·  " : "") + entry.target();
             return renderer.getListCellRendererComponent(source, title, index, selected, focused);
         });
         preview.setEditable(false);
@@ -35,12 +37,15 @@ final class DraftPanel extends JPanel {
         bar.add(add);
         bar.add(edit);
         bar.add(discard);
+        bar.add(submit);
         add(bar, BorderLayout.SOUTH);
         list.addListSelectionListener(e -> selection());
         selection();
     }
 
-    void display(List<Drafts.Entry> entries) {
+    void display(Drafts store, List<Drafts.Entry> entries) {
+        this.store = store;
+        submit.setEnabled(!entries.isEmpty() && entries.stream().allMatch(entry -> store.warning(entry).isEmpty()));
         int previous = list.getSelectedIndex();
         list.setListData(entries.toArray(Drafts.Entry[]::new));
         if (!entries.isEmpty()) list.setSelectedIndex(Math.clamp(previous, 0, entries.size() - 1));
@@ -49,7 +54,8 @@ final class DraftPanel extends JPanel {
 
     private void selection() {
         var entry = list.getSelectedValue();
-        preview.setText(entry == null ? "" : entry.text());
+        String warning = entry == null ? "" : store.warning(entry);
+        preview.setText(entry == null ? "" : (warning.isEmpty() ? "" : warning + "\n\n") + entry.text());
         preview.setCaretPosition(0);
         edit.setEnabled(entry != null);
         discard.setEnabled(entry != null);

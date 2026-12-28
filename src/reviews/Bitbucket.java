@@ -212,10 +212,9 @@ final class Bitbucket implements AutoCloseable {
         return request("GET", API + repository(p.repository(ref)) + "/raw/" + name + "?at=" + encode(hash), null);
     }
 
-    private void write(Pull p, String method, String suffix, JsonObject payload) throws IOException, InterruptedException {
+    private void validateWrite(Pull p) throws IOException, InterruptedException {
         if (!p.me.equals(who())) throw new IOException("Account changed. Refresh first.");
         check(p);
-        request(method, API + link(p) + suffix, payload);
     }
 
     void vote(Pull p, String status) throws IOException, InterruptedException {
@@ -228,12 +227,19 @@ final class Bitbucket implements AutoCloseable {
         body.addProperty("approved", status.equals("APPROVED"));
         body.addProperty("status", status);
         body.addProperty("lastReviewedCommit", p.head);
-        write(p, "PUT", "/participants/" + encode(str(user, "slug")), body);
+        validateWrite(p);
+        request("PUT", API + link(p) + "/participants/" + encode(str(user, "slug")), body);
     }
 
     void comment(Pull p, String text, boolean task, JsonObject parent, Change file, int line, String type)
         throws IOException, InterruptedException {
-        write(p, "POST", "/comments", commentBody(text, task, parent, file, line, type));
+        comment(p, commentBody(text, task, parent, file, line, type), () -> {});
+    }
+
+    void comment(Pull p, JsonObject body, Runnable posting) throws IOException, InterruptedException {
+        validateWrite(p);
+        posting.run();
+        request("POST", API + link(p) + "/comments", body);
     }
 
     static void message(JsonObject body, String text, boolean task) {
@@ -270,6 +276,7 @@ final class Bitbucket implements AutoCloseable {
         body.add("version", thread.get("version"));
         body.addProperty("state", "RESOLVED");
         body.addProperty("threadResolved", true);
-        write(p, "PUT", "/comments/" + thread.get("id").getAsLong(), body);
+        validateWrite(p);
+        request("PUT", API + link(p) + "/comments/" + thread.get("id").getAsLong(), body);
     }
 }

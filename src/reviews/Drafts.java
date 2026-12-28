@@ -2,6 +2,7 @@ package reviews;
 
 import com.google.gson.*;
 import com.intellij.ide.util.PropertiesComponent;
+import java.io.IOException;
 import java.util.*;
 import static reviews.Pull.*;
 
@@ -19,42 +20,121 @@ final class Drafts {
     }
 
     private static final Gson JSON = new Gson();
+    private static final Set<String> SENDING = new HashSet<>();
     private final PropertiesComponent prefs;
-    private final String key;
-    private String saved;
+    private final String key, deliveryKey;
     private final Pull pull;
     private final List<Entry> items = new ArrayList<>();
+    private String saved;
+    private int delivery;
 
     Drafts(PropertiesComponent prefs, String scope, Pull pull) {
         this.pull = pull;
         this.prefs = prefs;
         key = scope + "drafts." + pull.key;
-        saved = prefs.getValue(key);
-        if (saved != null) Collections.addAll(items, JSON.fromJson(saved, Entry[].class));
+        deliveryKey = key + ".delivery";
+        synchronized (Drafts.class) {
+            saved = prefs.getValue(key);
+            if (saved != null) Collections.addAll(items, JSON.fromJson(saved, Entry[].class));
+            delivery = prefs.getInt(deliveryKey, 0);
+            skipDelivered();
+        }
+    }
+
+    // Positive values count confirmed posts. A negative value marks an in-flight one-based index.
+    private void skipDelivered() {
+        items.subList(0, delivery < 0 ? -delivery - 1 : delivery).clear();
+    }
+
+    private void checkCurrent() {
+        if (SENDING.contains(key) || !Objects.equals(saved, prefs.getValue(key)) || delivery != prefs.getInt(deliveryKey, 0))
+            throw new IllegalStateException("Drafts changed in another window. Refresh and try again.");
     }
 
     private void update(Runnable change) {
         synchronized (Drafts.class) {
-            if (!Objects.equals(saved, prefs.getValue(key)))
-                throw new IllegalStateException("Drafts changed in another window. Refresh and try again.");
+            checkCurrent();
             change.run();
-            saved = items.isEmpty() ? null : JSON.toJson(items);
-            prefs.setValue(key, saved);
+            save();
         }
     }
 
-    List<Entry> entries() { return List.copyOf(items); }
+    private void save() {
+        saved = items.isEmpty() ? null : JSON.toJson(items);
+        prefs.setValue(key, saved);
+        checkpoint(delivery < 0 ? -1 : 0);
+    }
+
+    private void checkpoint(int value) {
+        delivery = value;
+        prefs.setValue(deliveryKey, value, 0);
+    }
+
+    List<Entry> entries() {
+        synchronized (Drafts.class) { return List.copyOf(items); }
+    }
+
+    String warning(Entry entry) {
+        if (delivery < 0 && items.getFirst() == entry)
+            return "Check delivery in Bitbucket. Edit and save only if it was not posted.";
+        if (!entry.head.equals(pull.head) || !entry.base.equals(pull.base))
+            return "Older revision. Copy the text and recreate this draft on the current diff.";
+        return "";
+    }
+
+    String preview() {
+        var result = new StringJoiner("\n\n");
+        for (var entry : entries()) {
+            result.add((entry.task() ? "Blocking task  ·  " : "") + entry.target() + "\n" + entry.text());
+        }
+        return result.toString();
+    }
+
+    void submit(Bitbucket api) throws IOException, InterruptedException {
+        synchronized (Drafts.class) {
+            checkCurrent();
+            for (var entry : items) {
+                String problem = warning(entry);
+                if (!problem.isEmpty()) throw new IllegalStateException(problem);
+            }
+            SENDING.add(key);
+        }
+        int start = delivery, confirmed = 0;
+        try {
+            for (var entry : items) {
+                int next = start + confirmed + 1;
+                api.comment(pull, entry.body, () -> checkpoint(-next));
+                confirmed++;
+                checkpoint(next);
+            }
+        } finally {
+            synchronized (Drafts.class) {
+                SENDING.remove(key);
+                // Compact once even for long reviews. Keep the uncertain item at the front.
+                items.subList(0, confirmed).clear();
+                save();
+            }
+        }
+    }
 
     void add(JsonObject body) {
         update(() -> items.add(new Entry(pull.head, pull.base, body)));
     }
 
     void edit(int index, String text, boolean task) {
-        var old = items.get(index);
-        var body = old.body.deepCopy();
-        Bitbucket.message(body, text, task);
-        update(() -> items.set(index, new Entry(old.head, old.base, body)));
+        update(() -> {
+            var old = items.get(index);
+            var body = old.body.deepCopy();
+            Bitbucket.message(body, text, task);
+            items.set(index, new Entry(old.head, old.base, body));
+            if (index == 0) delivery = 0;
+        });
     }
 
-    void remove(int index) { update(() -> items.remove(index)); }
+    void remove(int index) {
+        update(() -> {
+            items.remove(index);
+            if (index == 0) delivery = 0;
+        });
+    }
 }

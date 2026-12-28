@@ -251,7 +251,7 @@ final class ReviewPanel extends JPanel {
 
     void showDrafts(Drafts store) {
         var entries = store == null ? List.<Drafts.Entry>of() : store.entries();
-        drafts.display(entries);
+        drafts.display(store, entries);
         tabs.setTitleAt(tabs.indexOfComponent(drafts), "My drafts (" + entries.size() + ")");
     }
 

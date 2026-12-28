@@ -31,6 +31,7 @@ final class ServerChecks {
           "commentAnchor":{"path":"plan.md","line":2},"comment":{"id":17,"version":3,"text":"Question","author":{"displayName":"Bob"},
           "comments":[{"id":18,"text":"Yes","author":{"displayName":"Alice"}}]}}]}
         """;
+    private volatile int failAt;
     private volatile String current = REQUEST, who = "alice", jira = """
         [{"key":"DEMO-123","fields":{"issuetype":{"name":"Story"},"priority":{"name":"Critical"},"status":{"name":"In progress"}}}]
         """;
@@ -48,6 +49,7 @@ final class ServerChecks {
             response = "";
         } else if (!method.equals("GET")) {
             writes.add(JsonParser.parseString(new String(exchange.getRequestBody().readAllBytes(), UTF_8)).getAsJsonObject());
+            if (writes.size() == failAt) status = 503;
             response = "{}";
         } else if (path.endsWith("/whoami")) response = "<html>Sign in</html>";
         else if (path.equals("/rest/api/1.0/projects?limit=1")) {
@@ -181,6 +183,8 @@ final class ServerChecks {
                 assert panel.tabs.indexOfTab("My drafts (1)") >= 0;
                 assert panel.drafts.preview.getText().contains("Updated") && panel.drafts.edit.isEnabled();
                 assert panel.drafts.discard.isEnabled();
+                assert panel.drafts.submit.getText().equals("Submit review…") && panel.drafts.submit.isEnabled()
+                    : "No batch review action for saved comments";
                 assert panel.title.getText().equals("Review plan") : panel.title.getText();
                 assert panel.count.getText().equals("1 of 3 assigned") : panel.count.getText();
                 assert panel.number.getText().equals("#42") && panel.people.getComponentCount() == 2;
@@ -308,6 +312,53 @@ final class ServerChecks {
             assert writes.getLast().getAsJsonObject("parent").get("id").getAsInt() == 17;
             api.resolve(p, d.threads().getFirst());
             assert writes.getLast().get("version").getAsInt() == 3 && calls.getLast().endsWith("/comments/17");
+            writes.clear();
+            reopened.add(Bitbucket.commentBody("Reply", false, d.threads().getFirst(), null, 0, ""));
+            reopened.add(Bitbucket.commentBody("General", true, null, null, 0, ""));
+            String preview = reopened.preview();
+            assert preview.contains("Updated") && preview.contains("Reply to #17") && preview.contains("General");
+            assert writes.isEmpty();
+            reopened.submit(api);
+            assert writes.size() == 3 && writes.get(0).equals(edited.body());
+            assert writes.get(1).getAsJsonObject("parent").get("id").getAsInt() == 17;
+            assert writes.get(2).get("severity").getAsString().equals("BLOCKER");
+            assert reopened.entries().isEmpty() && new Drafts(storage, "server/alice/", p).entries().isEmpty();
+            writes.clear();
+            for (String message : List.of("sent", "unknown", "not attempted"))
+                reopened.add(Bitbucket.commentBody(message, false, null, null, 0, ""));
+            var staleWindow = new Drafts(storage, "server/alice/", p);
+            who = "someone";
+            try { reopened.submit(api); throw new AssertionError("Wrong account"); }
+            catch (IOException expected) { assert expected.getMessage().contains("Account changed"); }
+            who = "alice";
+            assert writes.isEmpty() && reopened.entries().size() == 3;
+            failAt = 2;
+            try { reopened.submit(api); throw new AssertionError("Expected HTTP failure"); }
+            catch (IOException expected) { assert expected.getMessage().contains("503"); }
+            assert writes.size() == 2;
+            var remaining = new Drafts(storage, "server/alice/", p);
+            assert remaining.entries().size() == 2 && remaining.entries().getFirst().text().equals("unknown")
+                : "Expected only failed and unsent drafts, got " + remaining.entries().size();
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {});
+                panel.showDrafts(remaining);
+                assert !panel.drafts.submit.isEnabled() : "Ambiguous delivery still offers batch submission";
+                assert panel.drafts.preview.getText().contains("Check delivery");
+            });
+            try { staleWindow.submit(api); throw new AssertionError("Submitted stale window"); }
+            catch (IllegalStateException expected) { assert expected.getMessage().contains("changed"); }
+            try { remaining.submit(api); throw new AssertionError("Retried uncertain comment"); }
+            catch (IllegalStateException expected) { assert expected.getMessage().contains("delivery"); }
+            assert writes.size() == 2;
+            remaining.remove(0);
+            var revised = new Pull(JsonParser.parseString(REQUEST.replace("head", "new")).getAsJsonObject(), "alice");
+            current = REQUEST.replace("head", "new");
+            try { new Drafts(storage, "server/alice/", revised).submit(api); throw new AssertionError("Stale revision"); }
+            catch (IllegalStateException expected) { assert expected.getMessage().contains("revision"); }
+            assert writes.size() == 2;
+            current = REQUEST;
+            remaining.submit(api);
+            assert writes.size() == 3 && writes.getLast().get("text").getAsString().equals("not attempted");
             System.out.println("Loopback REST, inbox, revision and review checks passed");
         } finally {
             System.setProperty("user.home", originalHome);
