@@ -34,7 +34,11 @@ Keep the title, branch direction, build, approval count and open tasks visible a
 
 ## Incremental comparison
 
-Use the signed-in reviewer’s lastReviewedCommit as the lower bound and the current source tip as the upper bound. Verify both hashes on every page. For a fork, load both range revisions from the source repository. Disable the selector when no baseline exists or no newer commits are present. Restore the full comparison on failure. Keep range anchors and full-comparison deletion anchors separate.
+Use the signed-in reviewer’s lastReviewedCommit as the lower bound and the current source tip as the upper bound. When the commit list proves the path between them is linear, request the direct range and verify both hashes on every page.
+
+After a merge or rewritten history, reuse the current PR file list. Request the reviewed tip’s changes against the PR’s effective base through the source repository’s paged `compare/changes` endpoint, with both revisions pinned by hash. Compare paths, content IDs and executable flags. Keep changed PR files, reversions and conflict resolutions. Exclude files found only in the target branch update. Preserve the reviewed path through renames and pair renamed additions only when the content identifies a unique match. Keep actual file contents lazy. Work and memory should scale with the two PR file lists, independently of the size of the target update.
+
+For a fork, load both range revisions from the source repository. Disable the selector when no baseline exists or no newer commits are present. Restore the full comparison on failure. Keep range anchors and full-comparison deletion anchors separate.
 
 ## Review drafts
 

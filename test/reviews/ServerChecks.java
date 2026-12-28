@@ -34,7 +34,7 @@ final class ServerChecks {
     private volatile int failAt;
     private volatile int rangeSize;
     private volatile String fullPage = CHANGE;
-    private volatile String reviewedPage;
+    private volatile String reviewedPage, nextReviewedPage;
     private volatile String rangeBase = "old";
     private volatile String current = REQUEST, who = "alice", jira = """
         [{"key":"DEMO-123","fields":{"issuetype":{"name":"Story"},"priority":{"name":"Critical"},"status":{"name":"In progress"}}}]
@@ -74,7 +74,8 @@ final class ServerChecks {
             {"values":[{"id":"head","parents":[{"id":"feature"},{"id":"mergebase"}]},
               {"id":"feature","parents":[{"id":"old"}]},{"id":"old","parents":[{"id":"prior-base"}]}],"isLastPage":true}
             """;
-        else if (path.contains("/DEV/repos/fork/compare/changes?from=old&to=mergebase&")) response = reviewedPage;
+        else if (path.contains("/DEV/repos/fork/compare/changes?from=old&to=mergebase&"))
+            response = path.endsWith("&start=73") ? nextReviewedPage : reviewedPage;
         else if (path.contains("/changes?") && path.contains("changeScope=RANGE") &&
                  path.contains("sinceId=old") && path.contains("untilId=head")) response = rangePage(path);
         else if (path.contains("/changes?")) response = fullPage;
@@ -143,7 +144,22 @@ final class ServerChecks {
         fullPage = """
             {"fromHash":"mergebase","toHash":"head","isLastPage":true,"values":[%s]}
             """.formatted(unchanged);
+        nextReviewedPage = reviewedPage;
+        reviewedPage = """
+            {"isLastPage":false,"nextPageStart":73,"values":[
+                {"type":"MODIFY","path":{"toString":"reverted.cs"},"contentId":"first"}]}
+            """;
+        var pages = new ArrayList<Integer>();
+        var reverted = api.sinceReview(api.details(p), pages::add);
+        assert pages.equals(List.of(1, 5)) && reverted.files().size() == 1
+            && reverted.files().getFirst().path().equals("reverted.cs") : "Incomplete review comparison";
+        reviewedPage = nextReviewedPage;
+        nextReviewedPage = null;
         assert api.sinceReview(api.details(p), ignored -> {}).files().isEmpty() : "Target-only merge";
+        current = REQUEST.replace("\"lastReviewedCommit\":\"old\"", "\"lastReviewedCommit\":\"newer\"");
+        try { api.sinceReview(full, ignored -> {}); throw new AssertionError("Used an obsolete review"); }
+        catch (IllegalStateException expected) { assert expected.getMessage().contains("last review changed"); }
+        current = REQUEST;
 
         reviewedPage = """
             {"isLastPage":true,"values":[
