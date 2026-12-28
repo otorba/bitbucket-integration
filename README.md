@@ -12,6 +12,8 @@ Review assigned Bitbucket Data Center PRs across repositories in a Rider tool wi
 ## Review a PR
 
 * **Awaiting me** shows active assignments and pinned items. Switch to **All assigned**, **Drafts**, **Reviewed** or **Approved** for the other groups. Filter by target, type part of a title, repository, branch, number or author, and sort by deadline or Jira priority.
+* **New commits** lists assigned PRs updated since your last Bitbucket review, including approved PRs. Each reviewed row shows the number of files changed since that review. A positive count is highlighted. **0 files since review** can mean the author merged the target branch without changing the PR. PRs without a previous review have no count.
+* Counts load in the background for visible rows, one PR at a time. **Counting files…** means the result is pending. **Count unavailable** means the comparison failed. Use **Refresh reviews** to retry. Rider reuses successful counts in the current window while the account, PR, source, target and review revisions match.
 * The star pins an item to the top. **Review → Mark reviewed** is a private local marker. A changed head or a change in comment or task totals clears it on refresh, including changes you made yourself. Bitbucket approvals are separate.
 * **Overview** shows the formatted description. Click the approval count for reviewer names and statuses. Hover over the branch line for the full source revision and over a queue row for its exact deadline and age. **Changes** groups files by directory and shows the previous path for renames. Double-click or press Enter to see the Rider diff between the effective comparison base and reviewed head. For Markdown, **Preview Markdown** shows the rendered result, or the previous content for a deletion. Remote images, scripts and active links are stripped. **Commits** lists commit messages.
 * **Discussion** hides resolved threads by default. Read replies below each comment and choose **Show in diff**, **Reply** or **Resolve** on the thread. **Review → Comment** opens a general comment. The same menu contains voting, copy link and browser actions. For a file or line, use **File / line comment** or the diff toolbar action. Confirm the path, one-based source line and line type. Use ADDED for new lines, CONTEXT for unchanged lines on the right, REMOVED for deleted lines on the left, or 0 for a file comment. The diff action preselects the line when Rider supplies a matching editor. A blocking task counts toward Bitbucket's task gate.
@@ -66,7 +68,7 @@ All example values are fictional. You can list multiple servers. Each profile is
 * QA applies to the listed issue types or issues with a nonempty array in `testRequiredField`. Leave both settings out to display priority alone. A matching status name or ID clears the warning. An optional single-select field can also clear it when its option ID matches. Supply `validationField` and `validationOption` together.
 * An unavailable Jira connection leaves the queue usable. A missing issue on a configured QA target displays **QA unknown**.
 
-## Scope of 0.5.3
+## Scope of 0.5.4
 
 Targets Rider 2026.1 (RD-261). Dates are inferred from the description and should be checked against the author's text.
 

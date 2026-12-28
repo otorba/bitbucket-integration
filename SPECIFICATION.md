@@ -9,6 +9,8 @@ Let a reviewer find assigned Bitbucket Data Center pull requests across reposito
 * Use the authenticated user's identity from the Bitbucket REST response. Load every page of open reviewer assignments and check membership against each PR's reviewer list. Include both project and repository in the identifier because PR numbers are local to a repository.
 * Default to pending reviews. Make drafts, approvals, pinned items and locally reviewed PRs discoverable. Keep pins and local markers separate by account and server. Invalidate the marker when the source tip, comment count or task count changes.
 * Show the author, age, target, inferred deadline, build and reviewer status. Support text search, target grouping and sorting by deadline or priority. Pinning takes precedence over sorting.
+* Show the number of changed files since the signed-in user’s last Bitbucket review in the queue. Use the same comparison as the diff. Omit counts without a review baseline and show zero immediately for an unchanged tip. Distinguish loading and unavailable counts from confirmed zero. The **New commits** filter includes approved PRs and target-only merges with a count of zero.
+* Load visible rows sequentially after scrolling settles. Cancel obsolete requests when the list changes or is hidden. Reuse successful counts on refresh only for the same server, account, PR, source, target and review commits. Never request file bodies, discussion or builds to calculate a count.
 * Parse numeric dates and English and Russian month names. Prefer dates close to a deadline label. Avoid unrelated dates in code blocks. If several dates have no label, leave the deadline blank.
 * Optional reminders cover due work, commits since the last server review and requests waiting only on the current reviewer with a passing build. Refresh in the background without interrupting the editor.
 
@@ -55,6 +57,7 @@ Offer general comments, file and line comments, replies, blocking tasks, thread 
 3. Exercise an addition, a deletion and a rename across repositories. Confirm Markdown rendering strips active and remote content.
 4. Switch PRs and confirm stale controls clear. Simulate a changed head, changed target, changed account and lost assignment. No review operation should reach the fixture in these cases.
 5. Reload edited drafts and check account isolation, stale revisions, changed reviewer state, partial batch delivery and duplicate prevention. Verify range selection on a fork and rejection of mismatched revision hashes.
-6. Check review payloads only against the loopback fixture. In a live account, verify the inbox, discussion, Markdown and source diffs read-only.
+6. Display the queue without selecting a PR. Verify visible counts against the comparison, including zero after a target-only merge. Check cancellation, stale results and request counts.
+7. Check review payloads only against the loopback fixture. In a live account, verify the inbox, discussion, Markdown and source diffs read-only.
 
 See the [Bitbucket Data Center REST reference](https://developer.atlassian.com/server/bitbucket/rest/v1002/api-group-pull-requests/) for the PR endpoints.
