@@ -301,16 +301,16 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }
             ui.status.setText("Loading " + p.key + "…");
             var client = api;
-            record Overview(Details data, String html, List<String> messages) {}
+            record Overview(Details data, String html, Discussion discussion) {}
             loading = background(() -> {
                 var d = client.details(p);
                 String source = d.pull().description;
                 String body = markdown(source.isEmpty() ? "No description" : source);
-                return new Overview(d, body, discussion(d.threads()));
+                return new Overview(d, body, new Discussion(d.threads()));
             }, result -> {
                 if (selection != ticket) return;
                 drafts = new Drafts(prefs, scope, result.data.pull());
-                ui.details(result.data, result.html, result.messages, prefs.getList(progressKey(p, false)));
+                ui.details(result.data, result.html, result.discussion, prefs.getList(progressKey(p, false)));
                 ui.showDrafts(drafts);
                 ui.status.setText(notice);
             }, error -> { if (selection == ticket) showError(error); });
@@ -561,7 +561,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                     file.oldPath() + "   " + details.from(), file.path() + "   " + details.to());
                 if (line > 0) request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE,
                     Pair.create(left ? Side.LEFT : Side.RIGHT, line - 1));
-                ReviewDiff.attach(request, file, details.threads(), resolved.isSelected(),
+                ReviewDiff.attach(request, file, ui.discussion, resolved.isSelected(),
                     i -> ui.inlineThread(details, i), (at, kind) -> {
                         if (review == this && details == ui.selected && file == change)
                             compose(null, change, at, kind);

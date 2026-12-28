@@ -35,7 +35,7 @@ public final class ReviewDiff extends DiffExtension {
         if (install != null && viewer instanceof DiffViewerBase base) install.accept(base);
     }
 
-    static void attach(DiffRequest request, Change file, List<JsonObject> threads, boolean resolved,
+    static void attach(DiffRequest request, Change file, Presentation.Discussion discussion, boolean resolved,
                        IntFunction<JComponent> render, BiConsumer<Integer, String> compose) {
         request.putUserData(DiffUserDataKeys.FORCE_READ_ONLY, true);
         request.putUserData(DiffUserDataKeys.CONTEXT_ACTIONS, List.of(new DumbAwareAction("Comment on line…") {
@@ -69,11 +69,7 @@ public final class ReviewDiff extends DiffExtension {
                 } else if (viewer instanceof UnifiedDiffViewer unified && unified.isContentGood()) {
                     gutter(unified, unified.getEditor(), compose, decorations);
                 } else return;
-                for (int i = 0; i < threads.size(); i++) {
-                    var thread = threads.get(i);
-                    if (!resolved && Presentation.settled(thread)) continue;
-                    var anchor = object(thread, "anchor");
-                    if (!matches(file, anchor)) continue;
+                discussion.forFile(file, resolved, (anchor, i) -> {
                     Side side = side(file, anchor);
                     int line = Math.max(0, number(anchor, "line") - 1);
                     EditorEx editor;
@@ -84,13 +80,13 @@ public final class ReviewDiff extends DiffExtension {
                         line = unified.transferLineToOnesideStrict(side, line);
                     }
                     var doc = editor.getDocument();
-                    if (line < 0 || line >= doc.getLineCount()) continue;
+                    if (line < 0 || line >= doc.getLineCount()) return;
                     var properties = new EditorEmbeddedComponentManager.Properties(
                         EditorEmbeddedComponentManager.ResizePolicy.none(), null, true, false, true, true,
-                        threads.size() - i, doc.getLineEndOffset(line));
+                        discussion.messages.length - i, doc.getLineEndOffset(line));
                     var inlay = EditorEmbeddedComponentManager.getInstance().addComponent(editor, render.apply(i), properties);
                     if (inlay != null) Disposer.register(decorations, inlay);
-                }
+                });
             }
         }));
     }

@@ -11,9 +11,13 @@ import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.CancellationException;
+import java.util.function.ObjIntConsumer;
+import java.util.regex.Pattern;
 import static reviews.Pull.*;
 
 final class Presentation {
+    // A single line of words cannot introduce Markdown syntax or an HTML element.
+    private static final Pattern WORDS = Pattern.compile("\\p{L}[\\p{L}\\p{N} ,!?]*+");
     private static final Safelist SAFE = new Safelist().addTags(
         "p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "code", "blockquote", "br",
         "em", "strong", "del", "b", "i", "s", "hr", "ul", "ol", "li", "table", "tr", "td", "th", "thead", "tbody");
@@ -73,14 +77,45 @@ final class Presentation {
         return str(anchor, "path") + (anchor.has("line") ? ":" + str(anchor, "line") : "");
     }
 
-    static List<String> discussion(List<JsonObject> threads) {
-        var result = new ArrayList<String>(threads.size());
-        for (var thread : threads) {
-            var html = new StringBuilder();
-            appendComment(html, thread);
-            result.add(html.toString());
+    static final class Discussion {
+        private final List<JsonObject> threads;
+        private final Map<String, List<Integer>> byPath = new HashMap<>();
+        final String[] messages;
+        final int closed;
+
+        Discussion(List<JsonObject> threads) {
+            this.threads = threads;
+            messages = new String[threads.size()];
+            int count = 0;
+            for (int i = 0; i < threads.size(); i++) {
+                var thread = threads.get(i);
+                if (settled(thread)) count++;
+                if (thread.get("anchor") instanceof JsonObject anchor) {
+                    String path = str(anchor, "path");
+                    if (!path.isEmpty()) byPath.computeIfAbsent(path, ignored -> new ArrayList<>(1)).add(i);
+                }
+                var html = new StringBuilder();
+                appendComment(html, thread);
+                messages[i] = html.toString();
+            }
+            closed = count;
         }
-        return result;
+
+        void forFile(Bitbucket.Change file, boolean resolved, ObjIntConsumer<JsonObject> accept) {
+            visit(file.path(), file, resolved, accept);
+            if (!file.oldPath().equals(file.path())) visit(file.oldPath(), file, resolved, accept);
+        }
+
+        private void visit(String path, Bitbucket.Change file, boolean resolved, ObjIntConsumer<JsonObject> accept) {
+            var indices = byPath.get(path);
+            if (indices == null) return;
+            for (int i : indices) {
+                var thread = threads.get(i);
+                if (!resolved && settled(thread)) continue;
+                var anchor = object(thread, "anchor");
+                if (ReviewDiff.matches(file, anchor)) accept.accept(anchor, i);
+            }
+        }
     }
 
     // Only plugin controls create links. Markdown and metadata are untrusted.
@@ -99,7 +134,11 @@ final class Presentation {
     private static void appendComment(StringBuilder html, JsonObject comment) {
         html.append("<p><b>").append(escape(str(object(comment, "author"), "displayName"))).append("</b>");
         if ("BLOCKER".equals(str(comment, "severity"))) html.append(" &nbsp; Task");
-        html.append("</p>").append(fragment(str(comment, "text")));
+        html.append("</p>");
+        String text = str(comment, "text");
+        if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+        if (WORDS.matcher(text).matches()) html.append("<p>").append(escape(text)).append("</p>");
+        else html.append(fragment(text));
         for (var reply : array(comment, "comments")) {
             html.append("<blockquote>");
             appendComment(html, reply.getAsJsonObject());

@@ -31,7 +31,7 @@ public class Checks {
             {"author":{"displayName":"<img src=x>"},"anchor":{"path":"<a href='resolve/1'>"},
              "text":"**hello** [link](reply/7) <a href='resolve/8'>click</a>"}
             """).getAsJsonObject();
-        var message = Presentation.discussion(java.util.List.of(comment)).getFirst();
+        var message = new Presentation.Discussion(java.util.List.of(comment)).messages[0];
         var feed = Presentation.threadHtml(comment, 0, message, false);
         assert feed.contains("<strong>hello") && !feed.contains("<img") && feed.split("<a ").length == 4 : feed;
         var inline = Presentation.threadHtml(comment, 0, message, true);
@@ -51,6 +51,38 @@ public class Checks {
         assert ReviewDiff.matches(rename, anchor) && ReviewDiff.side(rename, anchor) == Side.LEFT;
         anchor.addProperty("orphaned", true);
         assert !ReviewDiff.matches(rename, anchor);
+        class Threads extends ArrayList<com.google.gson.JsonObject> {
+            int reads;
+            @Override public com.google.gson.JsonObject get(int i) { reads++; return super.get(i); }
+        }
+        var threads = new Threads();
+        for (int i = 0; i < 500; i++) {
+            var thread = new com.google.gson.JsonObject();
+            thread.addProperty("text", "Please check this change");
+            var at = new com.google.gson.JsonObject();
+            at.addProperty("path", switch (i) {
+                case 0, 1 -> "new.txt";
+                case 2, 3 -> "old.txt";
+                default -> "file" + i;
+            });
+            if (i == 1) thread.addProperty("threadResolved", true);
+            if (i == 2) at.addProperty("fileType", "FROM");
+            thread.add("anchor", at);
+            threads.add(thread);
+        }
+        var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+        long bytes = bean.getCurrentThreadAllocatedBytes();
+        var discussion = new Presentation.Discussion(threads);
+        threads.reads = 0;
+        var found = new ArrayList<Integer>();
+        discussion.forFile(rename, false, (at, index) -> found.add(index));
+        assert found.equals(java.util.List.of(0, 2)) : found;
+        System.out.printf(java.util.Locale.ROOT, "500 plain comments: %.2f MiB allocated, %d threads read for one diff%n",
+            (bean.getCurrentThreadAllocatedBytes() - bytes) / 1048576.0, threads.reads);
+        assert threads.reads <= 4 : "Diff scanned " + threads.reads + " threads for four candidate anchors";
+        found.clear();
+        discussion.forFile(rename, true, (at, index) -> found.add(index));
+        assert found.equals(java.util.List.of(0, 1, 2)) && discussion.closed == 1;
         System.out.println("Source lines, renamed paths and inline links passed");
         new ServerChecks().run();
     }

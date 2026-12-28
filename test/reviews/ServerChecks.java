@@ -406,7 +406,7 @@ final class ServerChecks {
         var threads = Collections.nCopies(80, d.threads().getFirst());
         var large = new Bitbucket.Details(d.pull(), d.from(), d.to(), files, threads,
             Collections.nCopies(1000, "abcd   Author\nMessage"), d.build(), d.linearSinceReview());
-        var messages = Presentation.discussion(threads);
+        var messages = new Presentation.Discussion(threads);
         bytes = bean.getCurrentThreadAllocatedBytes();
         start = System.nanoTime();
         panel.details(large, "<html><body>Overview</body></html>", messages,
@@ -429,7 +429,7 @@ final class ServerChecks {
         panel.queue.clearSelection();
         assert panel.files.getRowCount() == 0 && panel.commits.getDocument().getLength() == 0;
         panel.queue.setSelectedIndex(0);
-        panel.details(d, "<html><body>Next</body></html>", messages.subList(0, 1), null);
+        panel.details(d, "<html><body>Next</body></html>", new Presentation.Discussion(d.threads()), null);
         assert !panel.description.getText().contains("Next") && panel.files.selectedFile() == d.files().getFirst();
         panel.tabs.setSelectedIndex(0);
         assert panel.description.getText().contains("Next");
@@ -572,7 +572,7 @@ final class ServerChecks {
                 assert panel.queue.getModel().getSize() == 1;
                 panel.queue.setSelectedIndex(0);
                 assert !panel.approve.isEnabled();
-                panel.details(d, Presentation.markdown(d.pull().description), Presentation.discussion(d.threads()), null);
+                panel.details(d, Presentation.markdown(d.pull().description), new Presentation.Discussion(d.threads()), null);
                 assert panel.tabs.indexOfTab("My drafts (0)") >= 0
                     : "No local draft queue on a loaded review, tabs: " + panel.tabs.getTabCount();
                 panel.showDrafts(reopened);
@@ -687,7 +687,7 @@ final class ServerChecks {
                 assert clicks.equals(List.of("diff17")) : clicks;
                 var closed = d.threads().getFirst();
                 closed.addProperty("threadResolved", true);
-                panel.details(d, Presentation.markdown(d.pull().description), Presentation.discussion(d.threads()), null);
+                panel.details(d, Presentation.markdown(d.pull().description), new Presentation.Discussion(d.threads()), null);
                 panel.conversation.fireHyperlinkUpdate(event);
                 assert clicks.size() == 1;
                 panel.resolved.doClick();
@@ -710,9 +710,9 @@ final class ServerChecks {
                 assert panel.selected == null && !panel.comment.isEnabled() && !panel.approve.isEnabled();
                 panel.search.setText("");
                 panel.queue.setSelectedValue(p, false);
-                panel.details(firstReview, "", Presentation.discussion(firstReview.threads()), null);
+                panel.details(firstReview, "", new Presentation.Discussion(firstReview.threads()), null);
                 assert !panel.since.isEnabled() && panel.comparisonHint.getText().contains("No previous");
-                panel.details(caughtUp, "", Presentation.discussion(caughtUp.threads()), null);
+                panel.details(caughtUp, "", new Presentation.Discussion(caughtUp.threads()), null);
                 assert !panel.since.isEnabled() && panel.comparisonHint.getText().contains("No changes");
                 panel.filter.setSelectedItem("Drafts");
                 assert panel.queue.getModel().getSize() == 1 && panel.queue.getModel().getElementAt(0) == draft;

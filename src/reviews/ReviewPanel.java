@@ -58,11 +58,10 @@ final class ReviewPanel extends JPanel {
     private final JLabel empty = label("");
     private final JBSplitter split = new JBSplitter(false, 0.32f);
     private List<Pull> pulls = List.of();
-    private List<String> messages = List.of();
+    Discussion discussion;
     private String pendingOverview;
     private List<String> pendingChecks;
     private boolean pendingDiscussion, adjusting;
-    private int closed;
     private Pull active;
     private final Consumer<Pull> select;
     private final BiConsumer<String, JsonObject> onThread;
@@ -283,7 +282,7 @@ final class ReviewPanel extends JPanel {
         pendingOverview = null;
         pendingChecks = null;
         pendingDiscussion = false;
-        messages = List.of();
+        discussion = null;
         for (var pane : List.of(description, conversation)) {
             if (pane.getDocument().getLength() > 0) pane.setDocument(pane.getEditorKit().createDefaultDocument());
         }
@@ -297,9 +296,9 @@ final class ReviewPanel extends JPanel {
         tabs.setTitleAt(tabs.indexOfComponent(drafts), "My drafts (" + entries.size() + ")");
     }
 
-    void details(Details d, String html, List<String> messages, List<String> saved) {
+    void details(Details d, String html, Discussion discussion, List<String> saved) {
         full = d;
-        this.messages = messages;
+        this.discussion = discussion;
         var p = d.pull();
         build.setText(d.build());
         build.setForeground(switch (d.build()) {
@@ -326,8 +325,6 @@ final class ReviewPanel extends JPanel {
         }
         pendingOverview = html;
         pendingDiscussion = true;
-        closed = 0;
-        for (var thread : d.threads()) if (settled(thread)) closed++;
         updateDiscussionCount();
         tabs.setTitleAt(3, "Commits (" + d.commits().size() + ")");
         comparison(d, saved);
@@ -405,7 +402,7 @@ final class ReviewPanel extends JPanel {
 
     JComponent inlineThread(Details d, int index) {
         var pane = reader();
-        pane.setText("<html><body>" + threadHtml(d.threads().get(index), index, messages.get(index), true) + "</body></html>");
+        pane.setText("<html><body>" + threadHtml(d.threads().get(index), index, discussion.messages[index], true) + "</body></html>");
         pane.setCaretPosition(0);
         bindThreadLinks(pane, d);
         var scroll = new JBScrollPane(pane);
@@ -417,21 +414,21 @@ final class ReviewPanel extends JPanel {
     }
 
     private void updateDiscussionCount() {
-        int shown = messages.size() - (resolved.isSelected() ? 0 : closed);
+        int shown = discussion.messages.length - (resolved.isSelected() ? 0 : discussion.closed);
         tabs.setTitleAt(2, "Discussion (" + shown + ")");
-        resolved.setText("Show resolved (" + closed + ")");
+        resolved.setText("Show resolved (" + discussion.closed + ")");
     }
 
     private void showThreads() {
         if (selected == null) return;
         var body = new StringJoiner("<hr>", "<html><body>", "</body></html>");
         pendingDiscussion = false;
-        for (int i = 0; i < messages.size(); i++) {
+        for (int i = 0; i < discussion.messages.length; i++) {
             if (!resolved.isSelected() && settled(selected.threads().get(i))) continue;
-            body.add(threadHtml(selected.threads().get(i), i, messages.get(i), false));
+            body.add(threadHtml(selected.threads().get(i), i, discussion.messages[i], false));
         }
-        int shown = messages.size() - (resolved.isSelected() ? 0 : closed);
-        if (shown == 0) body.add(messages.isEmpty() ? "No discussion yet" : "All threads resolved");
+        int shown = discussion.messages.length - (resolved.isSelected() ? 0 : discussion.closed);
+        if (shown == 0) body.add(discussion.messages.length == 0 ? "No discussion yet" : "All threads resolved");
         conversation.setDocument(conversation.getEditorKit().createDefaultDocument());
         conversation.setText(body.toString());
         conversation.setCaretPosition(0);
