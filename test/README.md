@@ -17,7 +17,7 @@ Production classes live in [src/reviews](../src/reviews). Each suite name below 
 | Feature | Start in | Suites |
 | --- | --- | --- |
 | Connection, queue, deadlines | `BitbucketHttp`, `ServerSettings`, `Bitbucket`, `Pull`, `Deadline` | ServerAddress, Inbox, Deadlines |
-| Refresh, activity and author badge | `ReviewsWindow.Session`, `ActivityTimer`, `AuthorBadge` | Polling, AssignedActivity, AuthoredActivity, Badge, SelectionRefresh |
+| Refresh, activity and author badge | `ReviewSession`, `ActivityTimer`, `AuthorBadge` | Polling, AssignedActivity, AuthoredActivity, Badge, SelectionRefresh |
 | PR switching and file loading | `ReviewPanel`, `Bitbucket`, `ReadCache` | ReviewPanel, Switching, Retention, FileContent, AuthorTabs |
 | Changes since review | `ReviewChanges`, `QueueCounts` | Comparison, VisibleCounts, QueueCounts |
 | Discussions and reactions | `Presentation`, `DiscussionView`, `EmojiPicker` | Markdown, Discussion, DiscussionJump, Emoji, Reactions |

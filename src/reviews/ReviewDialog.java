@@ -16,7 +16,7 @@ import static reviews.Json.object;
 import static reviews.Controls.label;
 
 final class ReviewDialog extends DialogWrapper {
-    private final ReviewsWindow.Session session;
+    private final ReviewSession session;
     private final ReviewPanel ui;
     final Details details;
     private final DiffRequestPanel panel;
@@ -32,7 +32,7 @@ final class ReviewDialog extends DialogWrapper {
     private Predicate<JsonObject> scrollToAnchor;
     private final java.beans.PropertyChangeListener listener = e -> updateProgress();
 
-    ReviewDialog(ReviewsWindow.Session session, Details details) {
+    ReviewDialog(ReviewSession session, Details details) {
         super(session.project, false, IdeModalityType.MODELESS);
         this.session = session;
         ui = session.ui;
