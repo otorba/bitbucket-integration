@@ -34,9 +34,10 @@ Keep the queue near one third of the bottom dock. Stack it above the review in a
 
 ## My PRs
 
-* List open authored PRs independently of assigned reviews. Reuse the badge snapshot for the same server and identity. Support on-demand loading when the badge is disabled. Preserve unchanged rows and sort unread feedback first.
+* Show **Assigned** and **My PRs** as separate queue tabs with independent search and version selections. Keep assignment filters and sorting in **Assigned**. Reuse the badge snapshot for the same server and identity. Support on-demand loading when the badge is disabled. Preserve unchanged rows and sort unread feedback first.
 * Open Discussion by default with thread locations, nested replies, resolved filtering and local reply drafts. Load only details and activities on a cold open. Share the existing bounded overview cache, separating author and reviewer roles.
-* Recheck identity, open state, authorship, PR key, both revisions and draft status before posting replies. Keep votes, general comments, resolution, diffs and review progress exclusive to assigned reviews.
+* Load the file list and commit history separately on first use. Check the revision and reuse loaded results within the review cache budget. Support native diffs, local file progress, Markdown preview and inline replies.
+* Recheck identity, open state, authorship, PR key, both revisions and draft status before posting replies. Keep votes, new threads, resolution and the last-review comparison exclusive to assigned reviews.
 
 ## Server profiles
 
@@ -81,5 +82,6 @@ Offer general comments, file and line comments, replies, blocking tasks, thread 
 5. Reload edited drafts and check account isolation, stale revisions, changed reviewer state, partial batch delivery and duplicate prevention. Verify range selection on a fork and rejection of mismatched revision hashes.
 6. Display the queue without selecting a PR. Verify visible counts against the comparison, including zero after a target-only merge. Check cancellation, stale results and request counts.
 7. Check review payloads only against the loopback fixture. In a live account, verify the inbox, discussion, Markdown and source diffs read-only.
+8. Switch from **Assigned** to **My PRs** and back. Verify each search and version filter survives. Open an authored PR, read Discussion, inspect Changes and Commits, open a diff and revisit both loaded tabs without fetching the lists again.
 
 See the [Bitbucket Data Center REST reference](https://developer.atlassian.com/server/bitbucket/rest/v1002/api-group-pull-requests/) for the PR endpoints.

@@ -20,13 +20,13 @@ Review assigned Bitbucket Data Center PRs and reply to comments on your own PRs 
 * **Save draft** keeps the comment in Rider. **Post now** sends just that comment immediately. Votes and resolution prompt for confirmation. Each write rechecks the signed-in user, open state, author or reviewer role, source and target commits, draft flag and prior reviewer status. These checks and the write are separate REST requests. Refresh after an ambiguous error before retrying. No automatic merging or branch changes occur.
 * **Tool window options → Alerts** opts into Rider notifications for new commits, increases in the comment count, due reviews and last-reviewer requests with passing builds.
 
-## Comments on PRs you authored
+## My PRs
 
-Choose **My PRs** from the **Awaiting me** menu to see your open PRs, including drafts, with unread feedback first. The list shows Bitbucket’s comment and open task counts separately. Select a PR to open **Discussion**, which counts visible threads, including tasks. Choose **Reply** under a thread to respond, then **Save draft** or **Post now**. You can edit and submit saved replies from **My drafts**. Use **Show resolved** for resolved threads.
+Choose the **My PRs** tab next to **Assigned** to see your open PRs, including drafts, with unread feedback first. Each tab keeps its own search and version filter. The list shows Bitbucket’s comment and open task counts separately. Select a PR to open **Discussion**, which counts visible threads, including tasks. Choose **Reply** under a thread to respond, then **Save draft** or **Post now**. You can edit and submit saved replies from **My drafts**. Use **Show resolved** for resolved threads.
 
 An orange dot on the Bitbucket Reviews icon means someone else added a comment or reply to one of your open PRs. **New comments on my PRs** takes you directly to the selected discussion in Rider. Viewing the loaded discussion clears that PR’s indicator. **Dismiss all** clears all indicators locally. PRs assigned to you as a reviewer never trigger this dot.
 
-**My PRs** reuses the badge’s dashboard rows, or loads them on demand when the badge is off. **Refresh reviews** updates the current list. Opening an authored PR loads its details and activity, including inline comment locations. Changes, commit history, votes and thread resolution are available in assigned reviews only.
+**My PRs** reuses the badge’s dashboard rows, or loads them on demand when the badge is off. **Refresh reviews** updates the current list. Opening an authored PR loads its details and activity, including inline comment locations. **Changes** and **Commits** load separately the first time you open them. Each tab shows its count once loaded. Open a file to see its native diff or preview Markdown. You can reply to existing threads in the diff and track files locally. Voting, starting a new thread, resolving threads and comparing against your last review are available in **Assigned**.
 
 **Tool window options → Comment badge on my PRs** is on by default and independent of **Alerts**. With a saved account, one background check runs across all open Rider projects every two minutes, even before you open the tool window. The first successful check establishes a baseline. Each quiet check reads one page at a time from the author dashboard. Only increases in comment count trigger activity reads. Failures back off to ten minutes.
 
@@ -109,11 +109,11 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.5
+## Scope of 0.6.6
 
 Look for the speech bubble with a checkmark in Rider’s tool window bar to open Bitbucket Reviews.
 
-Rider creates the file tree, commit text and discussion view when you first use them. The tab counts are available as soon as the PR finishes loading. Opening a diff from a discussion also prepares the file tree for navigation. Switching PRs cancels obsolete loads and releases the previous review’s documents. Markdown previews download only the displayed revision.
+Rider creates the file tree, commit text and discussion view when you first use them. Assigned reviews show tab counts as soon as the PR finishes loading. Opening a diff from a discussion also prepares the file tree for navigation. Switching PRs cancels obsolete loads and releases the previous review’s documents. Markdown previews download only the displayed revision.
 
 Targets Rider 2026.1 (RD-261). Dates are inferred from the description and should be checked against the author's text.
 
