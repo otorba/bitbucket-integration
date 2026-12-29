@@ -4,11 +4,21 @@ import java.util.*;
 
 public final class Checks {
     @FunctionalInterface
-    private interface Suite { void run() throws Exception; }
+    interface Action { void run() throws Exception; }
+
+    static <T extends Exception> T rejection(Class<T> expected, Action action) throws Exception {
+        try {
+            action.run();
+        } catch (Exception failure) {
+            if (expected.isInstance(failure)) return expected.cast(failure);
+            throw failure;
+        }
+        throw new AssertionError("Expected " + expected.getSimpleName() + " but the action succeeded");
+    }
 
     public static void main(String[] args) throws Exception {
         if (!Checks.class.desiredAssertionStatus()) throw new IllegalStateException("Tests require -ea");
-        var suites = new LinkedHashMap<String, Suite>();
+        var suites = new LinkedHashMap<String, Action>();
         // rules
         suites.put("Deadlines", DeadlinesChecks::run);
         suites.put("Retention", RetentionChecks::run);

@@ -9,21 +9,21 @@ final class BatchSubmissionChecks {
     private static final String SCOPE = "server/alice/";
 
     static void run() throws Exception {
-        previewListsAllTargets();
-        previewStaysLocal();
-        postsInOrder();
-        successfulSubmissionClearsStorage();
-        wrongAccountIsRejected();
-        wrongAccountKeepsEveryDraft();
-        submissionReportsServerFailure();
-        failureStopsBeforeThirdWrite();
-        reopeningKeepsUnconfirmedDrafts();
-        deliveryWarningDisablesSubmit();
-        staleWindowCannotSubmit();
-        uncertainDeliveryBlocksRetry();
-        changedRevisionBlocksRetry();
-        blockedRetriesSendNothing();
-        discardUncertainThenResume();
+        whenPreviewing_listsAllTargets();
+        whenPreparingPreview_keepsDraftsLocal();
+        whenSubmitting_postsInDraftOrder();
+        whenSubmissionSucceeds_clearsSavedDrafts();
+        whenAccountChanges_rejectsSubmission();
+        whenAccountChanges_keepsAllDraftsLocal();
+        whenSecondPostFails_reportsServerError();
+        whenSecondPostFails_skipsThirdPost();
+        whenSecondPostFails_retainsOnlyUnconfirmedDrafts();
+        whenDeliveryIsUncertain_disablesSubmit();
+        whenAnotherWindowSubmitted_rejectsStaleDrafts();
+        whenDeliveryIsUncertain_blocksRetry();
+        whenRevisionChanges_blocksRetry();
+        whenRetryIsBlocked_sendsNoMoreComments();
+        whenUncertainDraftIsDiscarded_submitsOnlyUnsentComment();
     }
 
     private static Drafts prepareReview(Bitbucket.Details d, AppPropertyService storage) {
@@ -36,39 +36,59 @@ final class BatchSubmissionChecks {
         return new Drafts(storage, SCOPE, pull);
     }
 
-    private static void previewListsAllTargets() throws Exception {
+    private static void whenPreviewing_listsAllTargets() throws Exception {
+        // Arrange
         var drafts = prepareReview(Loopback.details(), new AppPropertyService());
+
+        // Act
         String preview = drafts.preview();
+
+        // Assert
         assert preview.contains("Updated") && preview.contains("Reply to #17") && preview.contains("General");
     }
 
-    private static void previewStaysLocal() throws Exception {
+    private static void whenPreparingPreview_keepsDraftsLocal() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var details = site.api.details(site.assigned());
             int before = site.calls.size();
+
+            // Act
             var drafts = prepareReview(details, new AppPropertyService());
             drafts.preview();
+
+            // Assert
             assert site.calls.size() == before && site.writes.isEmpty() : "Draft operations contacted Bitbucket";
         }
     }
 
-    private static void postsInOrder() throws Exception {
+    private static void whenSubmitting_postsInDraftOrder() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var drafts = prepareReview(site.api.details(site.assigned()), new AppPropertyService());
             var edited = drafts.entries().getFirst();
+
+            // Act
             drafts.submit(site.api);
+
+            // Assert
             assert site.writes.size() == 3 && site.writes.get(0).equals(edited.body());
             assert site.writes.get(1).getAsJsonObject("parent").get("id").getAsInt() == 17;
             assert site.writes.get(2).get("severity").getAsString().equals("BLOCKER");
         }
     }
 
-    private static void successfulSubmissionClearsStorage() throws Exception {
+    private static void whenSubmissionSucceeds_clearsSavedDrafts() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var storage = new AppPropertyService();
             var pull = site.assigned();
             var drafts = prepareReview(site.api.details(pull), storage);
+
+            // Act
             drafts.submit(site.api);
+
+            // Assert
             assert drafts.entries().isEmpty() && new Drafts(storage, SCOPE, pull).entries().isEmpty();
         }
     }
@@ -80,32 +100,49 @@ final class BatchSubmissionChecks {
         return drafts;
     }
 
-    private static void wrongAccountIsRejected() throws Exception {
+    private static void whenAccountChanges_rejectsSubmission() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var drafts = threeComments(new AppPropertyService(), site.assigned());
             site.who = "someone";
-            try { drafts.submit(site.api); throw new AssertionError("Wrong account"); }
-            catch (IOException expected) { assert expected.getMessage().contains("Account changed"); }
+
+            // Act
+            var failure = Checks.rejection(IOException.class, () -> drafts.submit(site.api));
+
+            // Assert
+            assert failure.getMessage().contains("Account changed");
         }
     }
 
-    private static void wrongAccountKeepsEveryDraft() throws Exception {
+    private static void whenAccountChanges_keepsAllDraftsLocal() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var storage = new AppPropertyService();
             var pull = site.assigned();
             var drafts = threeComments(storage, pull);
             site.who = "someone";
+
+            // Act
             try { drafts.submit(site.api); } catch (IOException rejected) { }
-            assert site.writes.isEmpty() && new Drafts(storage, SCOPE, pull).entries().size() == 3;
+
+            // Assert
+            assert site.writes.isEmpty();
+            assert new Drafts(storage, SCOPE, pull).entries().stream().map(entry -> entry.text()).toList()
+                .equals(List.of("sent", "unknown", "not attempted"));
         }
     }
 
-    private static void submissionReportsServerFailure() throws Exception {
+    private static void whenSecondPostFails_reportsServerError() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var drafts = threeComments(new AppPropertyService(), site.assigned());
             site.failAt = 2;
-            try { drafts.submit(site.api); throw new AssertionError("Expected HTTP failure"); }
-            catch (IOException expected) { assert expected.getMessage().contains("503"); }
+
+            // Act
+            var failure = Checks.rejection(IOException.class, () -> drafts.submit(site.api));
+
+            // Assert
+            assert failure.getMessage().contains("503");
         }
     }
 
@@ -124,87 +161,142 @@ final class BatchSubmissionChecks {
         return interruptSecondWrite(site, storage, pull);
     }
 
-    private static void failureStopsBeforeThirdWrite() throws Exception {
+    private static void whenSecondPostFails_skipsThirdPost() throws Exception {
         try (var site = new Loopback()) {
-            reopenInterruptedBatch(site);
+            // Arrange
+            var drafts = threeComments(new AppPropertyService(), site.assigned());
+            site.failAt = 2;
+
+            // Act
+            try { drafts.submit(site.api); } catch (IOException rejected) { }
+
+            // Assert
             assert site.writes.size() == 2;
         }
     }
 
-    private static void reopeningKeepsUnconfirmedDrafts() throws Exception {
+    private static void whenSecondPostFails_retainsOnlyUnconfirmedDrafts() throws Exception {
         try (var site = new Loopback()) {
-            var remaining = reopenInterruptedBatch(site);
-            assert remaining.entries().size() == 2 && remaining.entries().getFirst().text().equals("unknown")
+            // Arrange
+            var storage = new AppPropertyService();
+            var pull = site.assigned();
+            threeComments(storage, pull);
+
+            // Act
+            var remaining = interruptSecondWrite(site, storage, pull);
+
+            // Assert
+            assert remaining.entries().stream().map(entry -> entry.text()).toList().equals(List.of("unknown", "not attempted"))
                 : "Expected only failed and unsent drafts, got " + remaining.entries().size();
         }
     }
 
-    private static void deliveryWarningDisablesSubmit() throws Exception {
+    private static void whenDeliveryIsUncertain_disablesSubmit() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var remaining = reopenInterruptedBatch(site);
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
+
+                // Act
                 panel.showDrafts(remaining);
+
+                // Assert
                 assert !panel.drafts.submit.isEnabled() : "Ambiguous delivery still offers batch submission";
                 assert panel.drafts.preview.getText().contains("Check delivery");
             });
         }
     }
 
-    private static void staleWindowCannotSubmit() throws Exception {
+    private static void whenAnotherWindowSubmitted_rejectsStaleDrafts() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var storage = new AppPropertyService();
             var pull = site.assigned();
             var staleWindow = threeComments(storage, pull);
             interruptSecondWrite(site, storage, pull);
-            try { staleWindow.submit(site.api); throw new AssertionError("Submitted stale window"); }
-            catch (IllegalStateException expected) { assert expected.getMessage().contains("changed"); }
+
+            // Act
+            var failure = Checks.rejection(IllegalStateException.class, () -> staleWindow.submit(site.api));
+
+            // Assert
+            assert failure.getMessage().contains("changed");
         }
     }
 
-    private static void uncertainDeliveryBlocksRetry() throws Exception {
+    private static void whenDeliveryIsUncertain_blocksRetry() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var remaining = reopenInterruptedBatch(site);
-            try { remaining.submit(site.api); throw new AssertionError("Retried uncertain comment"); }
-            catch (IllegalStateException expected) { assert expected.getMessage().contains("delivery"); }
+
+            // Act
+            var failure = Checks.rejection(IllegalStateException.class, () -> remaining.submit(site.api));
+
+            // Assert
+            assert failure.getMessage().contains("delivery");
         }
     }
 
-    private static void changedRevisionBlocksRetry() throws Exception {
+    private static void whenRevisionChanges_blocksRetry() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var storage = new AppPropertyService();
             var pull = site.assigned();
             threeComments(storage, pull);
             interruptSecondWrite(site, storage, pull).remove(0);
             site.current = REQUEST.replace("head", "new");
             var revised = samplePull(site.current);
-            try { new Drafts(storage, SCOPE, revised).submit(site.api); throw new AssertionError("Stale revision"); }
-            catch (IllegalStateException expected) { assert expected.getMessage().contains("revision"); }
+
+            // Act
+            var failure = Checks.rejection(IllegalStateException.class, () -> new Drafts(storage, SCOPE, revised).submit(site.api));
+
+            // Assert
+            assert failure.getMessage().contains("revision");
         }
     }
 
-    private static void blockedRetriesSendNothing() throws Exception {
-        try (var site = new Loopback()) {
-            var storage = new AppPropertyService();
-            var pull = site.assigned();
-            var stale = threeComments(storage, pull);
-            var remaining = interruptSecondWrite(site, storage, pull);
-            int before = site.writes.size();
-            try { stale.submit(site.api); } catch (IllegalStateException rejected) { }
-            try { remaining.submit(site.api); } catch (IllegalStateException rejected) { }
-            remaining.remove(0);
-            site.current = REQUEST.replace("head", "new");
-            var revised = new Drafts(storage, SCOPE, samplePull(site.current));
-            try { revised.submit(site.api); } catch (IllegalStateException rejected) { }
-            assert site.writes.size() == before;
+    private static void whenRetryIsBlocked_sendsNoMoreComments() throws Exception {
+        record Attempt(String reason, Retry open) {}
+        for (var attempt : List.of(
+                new Attempt("stale window", (site, storage, stale, remaining) -> stale),
+                new Attempt("uncertain delivery", (site, storage, stale, remaining) -> remaining),
+                new Attempt("changed revision", (site, storage, stale, remaining) -> {
+                    remaining.remove(0);
+                    site.current = REQUEST.replace("head", "new");
+                    return new Drafts(storage, SCOPE, samplePull(site.current));
+                }))) {
+            try (var site = new Loopback()) {
+                // Arrange
+                var storage = new AppPropertyService();
+                var pull = site.assigned();
+                var stale = threeComments(storage, pull);
+                var remaining = interruptSecondWrite(site, storage, pull);
+                var retry = attempt.open.select(site, storage, stale, remaining);
+                int before = site.writes.size();
+
+                // Act
+                try { retry.submit(site.api); } catch (IllegalStateException rejected) { }
+
+                // Assert
+                assert site.writes.size() == before : attempt.reason;
+            }
         }
     }
 
-    private static void discardUncertainThenResume() throws Exception {
+    private interface Retry {
+        Drafts select(Loopback site, AppPropertyService storage, Drafts stale, Drafts remaining) throws Exception;
+    }
+
+    private static void whenUncertainDraftIsDiscarded_submitsOnlyUnsentComment() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var remaining = reopenInterruptedBatch(site);
             remaining.remove(0);
+
+            // Act
             remaining.submit(site.api);
+
+            // Assert
             assert site.writes.size() == 3 && site.writes.getLast().get("text").getAsString().equals("not attempted");
         }
     }
