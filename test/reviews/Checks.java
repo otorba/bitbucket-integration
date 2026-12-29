@@ -148,6 +148,9 @@ public class Checks {
         }
         System.out.println("Deadline checks passed");
         var html = Presentation.markdown("# Plan\n\n**text** <img src='http://invalid'> <script>alert(1)</script>");
+        var emoji = Presentation.markdown(":robot: **:thumbsup:** :unknown: 👩🏽‍💻 `:robot:`");
+        assert emoji.contains("🤖") && emoji.contains("<strong>👍</strong>") && emoji.contains(":unknown:")
+            && emoji.contains("👩🏽‍💻") && emoji.contains("<code>:robot:</code>") : emoji;
         assert html.contains("<h1>Plan") && html.contains("<strong>text") && !html.contains("<img") && !html.contains("<script") : html;
         Thread.currentThread().interrupt();
         try {

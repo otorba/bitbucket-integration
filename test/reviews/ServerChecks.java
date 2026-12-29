@@ -1314,7 +1314,7 @@ final class ServerChecks {
                 countBytes, bean.getCurrentThreadAllocatedBytes() - startBytes - countBytes);
             assert bulkPreview.startsWith("General comment\nDraft 0 ") && bulkPreview.contains("\n\nGeneral comment\nDraft 99 ");
             drafts.add(Bitbucket.commentBody("Draft one", true, null, d.files().getFirst(), 7, "REMOVED"));
-            drafts.add(Bitbucket.commentBody("Reply", false, d.threads().getFirst(), null, 0, ""));
+            drafts.add(Bitbucket.commentBody("Reply 👍🏽 🚀", false, d.threads().getFirst(), null, 0, ""));
             var reopened = new Drafts(storage, "server/alice/", p);
             assert reopened.entries().size() == 2 : "Expected two drafts after reopening, got " + reopened.entries().size();
             assert new Drafts(storage, "server/bob/", p).entries().isEmpty();
@@ -1323,6 +1323,7 @@ final class ServerChecks {
             var firstDraft = reopened.entries().getFirst();
             assert firstDraft.target().contains("doc/new #1.md:7") && firstDraft.task();
             assert reopened.entries().getLast().target().contains("#17");
+            assert reopened.entries().getLast().text().equals("Reply 👍🏽 🚀") && reopened.preview().contains("👍🏽 🚀");
             reopened.edit(0, "Updated", false);
             var edited = reopened.entries().getFirst();
             assert edited.text().equals("Updated") && !edited.task() && edited.target().equals(firstDraft.target());
@@ -1333,6 +1334,17 @@ final class ServerChecks {
             assert calls.size() == beforeDraft : "Draft operations contacted Bitbucket";
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 var clicks = new ArrayList<String>();
+                var editor = new javax.swing.JTextArea("Looks good here!");
+                editor.select(11, 15);
+                var picker = new EmojiPicker();
+                picker.insertInto(editor);
+                assert editor.getText().equals("Looks good here!") : "Cancel changed the text";
+                for (var item : picker.grid.getComponents()) {
+                    if (item instanceof javax.swing.AbstractButton b && b.getText().equals("👍")) b.doClick(0);
+                }
+                picker.insertInto(editor);
+                assert editor.getText().equals("Looks good 👍!") : "Emoji insertion failed: " + editor.getText();
+                assert editor.getCaretPosition() == 13;
                 var loads = new ArrayList<Pull>();
                 var comparisons = new java.util.concurrent.atomic.AtomicInteger();
                 var panel = new ReviewPanel(loads::add, (action, thread) -> clicks.add(action + thread.get("id")),
@@ -1532,7 +1544,8 @@ final class ServerChecks {
             var anchor = writes.getLast().getAsJsonObject("anchor");
             assert anchor.get("fileType").getAsString().equals("FROM") && anchor.get("line").getAsInt() == 7;
             assert anchor.get("srcPath").getAsString().equals("old.md") && writes.getLast().has("severity");
-            api.comment(p, "reply", false, d.threads().getFirst(), null, 0, "");
+            api.comment(p, "reply 👍🏽 🚀", false, d.threads().getFirst(), null, 0, "");
+            assert Pull.str(writes.getLast(), "text").equals("reply 👍🏽 🚀");
             assert writes.getLast().getAsJsonObject("parent").get("id").getAsInt() == 17;
             api.resolve(p, d.threads().getFirst());
             assert writes.getLast().get("version").getAsInt() == 3 && calls.getLast().endsWith("/comments/17");

@@ -578,7 +578,16 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 form.add(side);
             }
             form.add(new JScrollPane(text));
-            form.add(task);
+            var emoji = new JButton("Emoji…");
+            emoji.addActionListener(e -> {
+                var picker = new EmojiPicker();
+                picker.choose(text, "Insert emoji");
+                picker.insertInto(text);
+            });
+            var tools = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
+            tools.add(emoji);
+            tools.add(task);
+            form.add(tools);
             if (existing == null) form.add(label("Drafts stay in Rider. Only Post now sends to " + host + " as " + p.me + "."));
             Object[] choices = existing == null ? new Object[]{"Save draft", "Cancel", "Post now"}
                 : new Object[]{"Save changes", "Cancel"};
