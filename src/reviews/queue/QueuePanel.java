@@ -46,6 +46,8 @@ public final class QueuePanel extends JBTabbedPane {
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.getEmptyText().setText("No matching reviews");
         list.setCellRenderer(new QueueRow());
+        // Rider would draw a truncated row over the files on its right and take their clicks. The tooltip has the full title.
+        list.setExpandableItemsEnabled(false);
         list.addListSelectionListener(e -> {
             // Rider can keep a single selection adjusting across focus changes.
             if (!adjusting && active != list.getSelectedValue()) changeSelection();

@@ -26,6 +26,7 @@ final class ReviewPanelChecks {
             whenPressingEnter_opensSelectedFile(d);
             whenDisplayingLargeQueue_boundsRendererWork();
             whenDisconnecting_releasesQueuePrototype();
+            whenTitleIsTruncated_keepsQueueRowOffTheFileList();
         });
         whenSelectionChangesBeforeScrollRestoration_keepsNewReviewAtTop(d);
     }
@@ -307,6 +308,20 @@ final class ReviewPanelChecks {
             measured[0], (System.nanoTime() - start) / 1e6, (bean.getCurrentThreadAllocatedBytes() - bytes) / 1048576.0);
         assert last.height > 0 && last.width == queue.getWidth() && last.y == 499 * last.height : last;
         assert measured[0] <= 2 : "Measured " + measured[0] + " cards for a fixed-height queue";
+    }
+
+    // Rider draws an expanded row over the neighboring files and sends clicks there back to the queue.
+    private static void whenTitleIsTruncated_keepsQueueRowOffTheFileList() {
+        // Arrange
+        java.util.function.Consumer<reviews.model.Pull> ignore = p -> {};
+
+        // Act
+        var queue = SwingFixture.withRowExpansion(() -> new reviews.queue.QueuePanel(ignore, ignore));
+        var expansion = queue.list.getExpandableItemsHandler();
+
+        // Assert
+        assert expansion instanceof SwingFixture.RowExpansion : "Rider's row expansion is not installed";
+        assert !expansion.isEnabled() : "A truncated PR title covers the file list";
     }
 
     private static void whenDisconnecting_releasesQueuePrototype() {
