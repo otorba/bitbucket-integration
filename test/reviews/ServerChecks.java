@@ -77,7 +77,7 @@ final class ServerChecks {
         else if (path.endsWith("/pull-requests/43")) response = REQUEST.replace("42,", "43,");
         else if (path.contains("/activities?")) response = activities;
         else if (path.contains("/commits?")) response = reviewedPage == null ? """
-            {"values":[{"id":"head","parents":[{"id":"old"}]}],"isLastPage":true}
+            {"values":[{"id":"head","displayId":"abc123","message":"Update plan","parents":[{"id":"old"}]}],"isLastPage":true}
             """ : """
             {"values":[{"id":"head","parents":[{"id":"feature"},{"id":"mergebase"}]},
               {"id":"feature","parents":[{"id":"old"}]},{"id":"old","parents":[{"id":"prior-base"}]}],"isLastPage":true}
@@ -142,6 +142,16 @@ final class ServerChecks {
             assert calls.size() == start + 2 && calls.getLast().contains("/activities?")
                 : "Author discussion requested unrelated data " + calls.subList(start, calls.size());
             assert client.overview(p, 2) == review && calls.size() == start + 2;
+            var changes = client.authorTab(review.data(), 1);
+            assert changes.files().size() == 3 && changes.from().equals("mergebase");
+            assert calls.size() == start + 4 && calls.getLast().contains("/changes?") : calls.subList(start, calls.size());
+            var history = client.authorTab(changes, 3);
+            assert history.files() == changes.files() && history.commits().getFirst().contains("Update plan");
+            assert calls.size() == start + 6 && calls.getLast().contains("/commits?") : calls.subList(start, calls.size());
+            var warm = client.overview(p, 1);
+            assert warm.data() == history && warm.discussion() == review.discussion() && warm.bytes() > review.bytes();
+            assert calls.size() == start + 6 : "Reopening an authored PR reloaded its tabs";
+            assert client.file(history, history.files().getFirst()).equals(new Bitbucket.FilePair("before", "after"));
             var parent = review.data().threads().getFirst();
             var assigned = new Pull(JsonParser.parseString(REQUEST.replace("42,", "73,")).getAsJsonObject(), "alice");
             javax.swing.SwingUtilities.invokeAndWait(() -> {
@@ -171,7 +181,7 @@ final class ServerChecks {
                 panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
                 assert !panel.approve.isEnabled() && !panel.needs.isEnabled() && !panel.mark.isEnabled();
                 assert !panel.review.isVisible() && !panel.drafts.add.isVisible() && !panel.comment.isEnabled();
-                assert !panel.tabs.isEnabledAt(1) && !panel.tabs.isEnabledAt(3);
+                assert panel.tabs.isEnabledAt(1) && panel.tabs.isEnabledAt(3) : "Changes and Commits disabled on My PRs";
                 assert panel.conversation.getText().contains("plan.md:2") && panel.conversation.getText().contains("Yes");
                 var doc = (HTMLDocument) panel.conversation.getDocument();
                 var link = doc.getIterator(HTML.Tag.A);
@@ -180,10 +190,27 @@ final class ServerChecks {
                 panel.conversation.fireHyperlinkUpdate(reply);
                 link.next();
                 assert !link.isValid() && replies.equals(List.of(parent));
+                var requests = new ArrayList<Integer>();
+                panel.addPropertyChangeListener("loadTab", e -> requests.add((Integer) e.getNewValue()));
+                panel.tabs.setSelectedIndex(1);
+                assert requests.equals(List.of(1)) && panel.files.getRowCount() == 0;
+                panel.authorTab(changes);
+                assert panel.tabs.indexOfTab("Changes (3)") == 1 && panel.files.selectedFile() == changes.files().getFirst();
+                assert panel.diff.isEnabled() && panel.preview.isEnabled() && !panel.inline.isVisible() && !panel.since.isVisible();
+                var inline = (javax.swing.JScrollPane) panel.inlineThread(changes, 0);
+                var body = ((javax.swing.JEditorPane) inline.getViewport().getView()).getText();
+                assert body.contains("Reply") && !body.contains("Resolve");
+                panel.tabs.setSelectedIndex(3);
+                assert requests.equals(List.of(1, 3));
+                panel.authorTab(history);
+                assert panel.tabs.indexOfTab("Commits (1)") == 3 && panel.commits.getText().contains("Update plan");
+                panel.tabs.setSelectedIndex(1);
+                panel.tabs.setSelectedIndex(3);
+                assert requests.size() == 2;
                 loads.clear();
                 panel.display(List.of(assigned));
                 panel.authored(mine.rows(), false);
-                assert loads.isEmpty() && panel.full == review.data();
+                assert loads.isEmpty() && panel.full == history;
                 panel.search.setText("42");
                 queues.setSelectedIndex(0);
                 assert panel.filter.isVisible() && panel.order.isVisible() && "All assigned".equals(panel.filter.getSelectedItem());
@@ -193,6 +220,7 @@ final class ServerChecks {
                 assert replies.size() == 1;
                 panel.queue.setSelectedIndex(0);
                 assert panel.review.isVisible() && panel.tabs.isEnabledAt(1) && panel.drafts.add.isVisible();
+                assert panel.inline.isVisible() && panel.since.isVisible();
                 panel.filter.setSelectedItem("Awaiting me");
                 queues.setSelectedIndex(1);
                 assert panel.search.getText().equals("42") && panel.queue.getModel().getElementAt(0) == p;
@@ -206,6 +234,8 @@ final class ServerChecks {
             for (var stale : List.of(REQUEST, MINE.replace("head", "new"), MINE.replace("target", "new"),
                     MINE.replace("OPEN", "MERGED"), MINE.replace("ALICE", "other"))) {
                 current = stale;
+                try { client.authorTab(review.data(), 3); throw new AssertionError("Loaded stale commits"); }
+                catch (Bitbucket.ReviewChanged expected) {}
                 try { client.comment(p, "reply", false, parent, null, 0, ""); throw new AssertionError("Stale reply"); }
                 catch (Bitbucket.ReviewChanged expected) {}
             }

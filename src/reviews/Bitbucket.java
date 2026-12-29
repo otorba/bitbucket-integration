@@ -342,6 +342,7 @@ final class Bitbucket implements AutoCloseable {
         }
     }
 
+    // Authored PRs leave files and commits null until requested. Empty lists are loaded results.
     record Details(Pull pull, String from, String to, List<Change> files, List<JsonObject> threads, List<String> commits, String build,
                    boolean linearSinceReview) {}
     record FilePair(String before, String after) {}
@@ -349,9 +350,10 @@ final class Bitbucket implements AutoCloseable {
     record Overview(Details data, String html, Presentation.Discussion discussion, long loaded) {
         long bytes() {
             Pull p = data.pull;
-            long bytes = 2048L + 2L * (html.length() + p.description.length()) + fileBytes(data.files);
+            long bytes = 2048L + 2L * (html.length() + p.description.length());
+            if (data.files != null) bytes += fileBytes(data.files);
             for (var person : p.participants) bytes += jsonBytes(person);
-            for (var commit : data.commits) bytes += 64L + 2L * commit.length();
+            if (data.commits != null) for (var commit : data.commits) bytes += 64L + 2L * commit.length();
             for (int i = 0; i < data.threads.size(); i++)
                 bytes += 256L + jsonBytes(data.threads.get(i)) + 2L * discussion.messages[i].length();
             return bytes;
@@ -405,11 +407,31 @@ final class Bitbucket implements AutoCloseable {
         return details(p, null, 0);
     }
 
+    Details authorTab(Details d, int tab) throws IOException, InterruptedException {
+        var p = check(d.pull);
+        var files = d.files;
+        var messages = d.commits;
+        String from = d.from;
+        if (tab == 1) {
+            files = new ArrayList<>();
+            from = fullChanges(p, files, false);
+        } else {
+            messages = new ArrayList<>();
+            commits(p, messages);
+        }
+        var result = new Details(d.pull, from, d.to, files, d.threads, messages, d.build, false);
+        var old = reviews.peek(p.revision);
+        if (old != null && old.data == d)
+            reviews.replace(p.revision, old, new Overview(result, old.html, old.discussion, old.loaded));
+        return result;
+    }
+
     private Details details(Pull p, Details previous, int tab) throws IOException, InterruptedException {
         var current = check(p);
-        if (current.authored)
-            return new Details(current, "", current.head, List.of(), threads(current), List.of(), "", false);
         boolean reuse = previous != null && current.sameComparison(previous.pull);
+        if (current.authored)
+            return new Details(current, reuse ? previous.from : "", current.head, reuse ? previous.files : null,
+                threads(current), reuse ? previous.commits : null, "", false);
         var commits = reuse ? previous.commits : new ArrayList<String>();
         var files = reuse ? previous.files : new ArrayList<Change>();
         var changes = new FutureTask<>(() -> fullChanges(current, files, current.newCommits));

@@ -48,6 +48,24 @@ final class ReadCache<K, V> {
         return entry == null ? null : entry.value;
     }
 
+    // A tab may finish after eviction, invalidation, or a more recent refresh.
+    void replace(K key, V expected, V value) {
+        long bytes = weight.applyAsLong(key, value);
+        synchronized (this) {
+            if (peek(key) == expected) store(key, value, bytes);
+        }
+    }
+
+    private void store(K key, V value, long bytes) {
+        var old = entries.remove(key);
+        if (old != null) used -= old.bytes;
+        if (capacity > 0 && bytes <= budget) {
+            entries.put(key, new Entry<>(value, bytes));
+            used += bytes;
+            trim();
+        }
+    }
+
     V get(K key, Callable<V> load) throws IOException, InterruptedException {
         return get(key, null, load);
     }
@@ -73,15 +91,7 @@ final class ReadCache<K, V> {
                 if (owner) {
                     long bytes = weight.applyAsLong(key, result);
                     synchronized (this) {
-                        if (pending.remove(key, task)) {
-                            var old = entries.remove(key);
-                            if (old != null) used -= old.bytes;
-                            if (capacity > 0 && bytes <= budget) {
-                                entries.put(key, new Entry<>(result, bytes));
-                                used += bytes;
-                                trim();
-                            }
-                        }
+                        if (pending.remove(key, task)) store(key, result, bytes);
                     }
                 }
                 return result;

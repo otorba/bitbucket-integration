@@ -70,6 +70,10 @@ public class Checks {
             cache.get("a", () -> "new");
             release.countDown();
             assert late.get().equals("old") && cache.peek("a").equals("new") : "Invalidated load replaced a new value";
+            cache.replace("a", late.get(), "late");
+            assert cache.peek("a").equals("new") : "Late tab replaced newer contents";
+            cache.replace("a", cache.peek("a"), "toolarge");
+            assert cache.peek("a") == null : "Tab data exceeded the payload budget";
         }
     }
 

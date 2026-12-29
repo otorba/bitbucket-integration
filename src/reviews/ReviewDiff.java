@@ -38,7 +38,7 @@ public final class ReviewDiff extends DiffExtension {
     static void attach(DiffRequest request, Change file, Presentation.Discussion discussion, boolean resolved,
                        IntFunction<JComponent> render, BiConsumer<Integer, String> compose) {
         request.putUserData(DiffUserDataKeys.FORCE_READ_ONLY, true);
-        request.putUserData(DiffUserDataKeys.CONTEXT_ACTIONS, List.of(new DumbAwareAction("Comment on line…") {
+        if (compose != null) request.putUserData(DiffUserDataKeys.CONTEXT_ACTIONS, List.of(new DumbAwareAction("Comment on line…") {
             @Override public void actionPerformed(@NotNull AnActionEvent event) {
                 var viewer = event.getData(DiffDataKeys.DIFF_VIEWER);
                 var editor = event.getData(DiffDataKeys.CURRENT_EDITOR);
@@ -64,10 +64,10 @@ public final class ReviewDiff extends DiffExtension {
                 clear();
                 decorations = Disposer.newDisposable();
                 if (viewer instanceof SimpleDiffViewer split) {
-                    if (!file.type().equals("ADD")) gutter(split, split.getEditor1(), compose, decorations);
-                    if (!file.type().equals("DELETE")) gutter(split, split.getEditor2(), compose, decorations);
+                    if (compose != null && !file.type().equals("ADD")) gutter(split, split.getEditor1(), compose, decorations);
+                    if (compose != null && !file.type().equals("DELETE")) gutter(split, split.getEditor2(), compose, decorations);
                 } else if (viewer instanceof UnifiedDiffViewer unified && unified.isContentGood()) {
-                    gutter(unified, unified.getEditor(), compose, decorations);
+                    if (compose != null) gutter(unified, unified.getEditor(), compose, decorations);
                 } else return;
                 discussion.forFile(file, resolved, (anchor, i) -> {
                     Side side = side(file, anchor);

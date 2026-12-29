@@ -359,8 +359,9 @@ final class ReviewPanel extends JPanel {
         resolved.setSelected(view.resolved);
         var p = active;
         if (p != null) {
-            tabs.setEnabledAt(1, !p.authored);
-            tabs.setEnabledAt(3, !p.authored);
+            since.setVisible(!p.authored);
+            comparisonHint.setVisible(!p.authored);
+            inline.setVisible(!p.authored);
             pin.setVisible(!p.authored);
             review.setVisible(!p.authored);
             drafts.add.setVisible(!p.authored);
@@ -469,10 +470,10 @@ final class ReviewPanel extends JPanel {
         pendingOverview = html;
         pendingDiscussion = true;
         updateDiscussionCount();
-        tabs.setTitleAt(3, p.authored ? "Commits" : "Commits (" + d.commits().size() + ")");
         if (selected != null && selected.files() == initial.files() && selected.pull().sameComparison(initial.pull())) {
             // Mutable data changed while this tree was visible. Retain its live selection and checks.
             selected = initial;
+            updateTabCounts(initial);
             showSelectedTab();
         } else comparison(initial, saved);
         approve.setText(p.approved ? "Unapprove" : "Approve");
@@ -487,6 +488,17 @@ final class ReviewPanel extends JPanel {
 
     void loadingChanges(int count) {
         comparisonHint.setText("Loading changes… " + count + " files loaded · Uncheck to cancel");
+    }
+
+    void authorTab(Details data) {
+        full = selected = data;
+        updateTabCounts(data);
+        showSelectedTab();
+    }
+
+    private void updateTabCounts(Details d) {
+        tabs.setTitleAt(1, d.files() == null ? "Changes" : "Changes (" + d.files().size() + ")");
+        tabs.setTitleAt(3, d.commits() == null ? "Commits" : "Commits (" + d.commits().size() + ")");
     }
 
     void comparison(Details d, List<String> saved) {
@@ -507,7 +519,7 @@ final class ReviewPanel extends JPanel {
             range(previous, p.head));
         comparisonHint.setToolTipText(previous.isBlank() ? null : previous + " → " + p.head);
         pendingChecks = saved == null ? List.of() : saved;
-        tabs.setTitleAt(1, p.authored ? "Changes" : "Changes (" + d.files().size() + ")");
+        updateTabCounts(d);
         showSelectedTab();
     }
 
@@ -515,6 +527,10 @@ final class ReviewPanel extends JPanel {
     private void showSelectedTab() {
         if (selected == null) return;
         int tab = tabs.getSelectedIndex();
+        if ((tab == 1 && full.files() == null) || (tab == 3 && full.commits() == null)) {
+            firePropertyChange("loadTab", -1, tab);
+            return;
+        }
         if (tab == 2 && active.unreadComments && !active.authored) {
             active.unreadComments = false;
             queue.repaint();
@@ -562,7 +578,7 @@ final class ReviewPanel extends JPanel {
 
     JComponent inlineThread(Details d, int index) {
         var pane = reader();
-        pane.setText("<html><body>" + threadHtml(d.threads().get(index), index, discussion.messages[index], true, false) + "</body></html>");
+        pane.setText("<html><body>" + threadHtml(d.threads().get(index), index, discussion.messages[index], true, d.pull().authored) + "</body></html>");
         pane.setCaretPosition(0);
         bindThreadLinks(pane, d);
         var scroll = new JBScrollPane(pane);

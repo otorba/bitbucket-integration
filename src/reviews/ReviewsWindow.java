@@ -114,6 +114,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 if (!ui.mine()) pendingAuthor = null;
                 else if (!account.isEmpty() && !authorUpdate()) refresh();
             });
+            ui.addPropertyChangeListener("loadTab", event -> loadAuthorTab((int) event.getNewValue()));
             ui.addHierarchyListener(e -> {
                 if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) visibleAuthorUpdate();
             });
@@ -489,14 +490,32 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             });
         }
 
+        private void loadAuthorTab(int tab) {
+            if (review != null) review.doCancelAction();
+            cancelLoad();
+            var client = api;
+            var current = ui.full;
+            int request = ++fileRequest, ticket = selection;
+            ui.status.setText(tab == 1 ? "Loading changes…" : "Loading commits…");
+            loading = background(() -> client.authorTab(current, tab), result -> {
+                if (ticket != selection || request != fileRequest) return;
+                ui.status.setText(notice);
+                ui.authorTab(result);
+            }, error -> {
+                if (ticket != selection || request != fileRequest) return;
+                if (error instanceof ReviewChanged) ui.loadFailed(error, busy ? null : () -> refresh("", ticket));
+                else ui.showError(error);
+            });
+        }
+
         private void display(Overview result) {
             var p = result.data().pull();
             drafts = new Drafts(prefs, scope, p);
             var initial = ui.initial(api, result.data());
-            ui.details(result.data(), initial, result.html(), result.discussion(),
-                p.authored ? null : prefs.getList(progressKey(p, initial != result.data())));
-            ui.showDrafts(drafts);
             ui.status.setText(notice);
+            ui.details(result.data(), initial, result.html(), result.discussion(),
+                prefs.getList(progressKey(p, initial != result.data())));
+            ui.showDrafts(drafts);
             readAuthor();
         }
 
@@ -637,12 +656,13 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                     pane.setCaretPosition(0);
                     var scroll = new JScrollPane(pane);
                     scroll.setPreferredSize(new Dimension(820, 560));
-                    Object[] choices = {"Close", "Comment…", "Open diff"};
+                    Object[] choices = details.pull().authored ? new Object[]{"Close", "Open diff"}
+                        : new Object[]{"Close", "Comment…", "Open diff"};
                     int choice = JOptionPane.showOptionDialog(ui, scroll, file.path(), JOptionPane.DEFAULT_OPTION,
                         JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
                     if (ticket != selection || requestId != fileRequest) return;
-                    if (choice == 1) compose(null, file, 0, "");
-                    if (choice == 2) view(file, false, 0, false);
+                    if (choice == choices.length - 1) view(file, false, 0, false);
+                    else if (choice == 1) compose(null, file, 0, "");
                 } else {
                     if (review == null) {
                         review = new ReviewDialog(details);
@@ -750,7 +770,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 if (line > 0) request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE,
                     Pair.create(left ? Side.LEFT : Side.RIGHT, line - 1));
                 ReviewDiff.attach(request, file, ui.discussion, resolved.isSelected(),
-                    i -> ui.inlineThread(details, i), (at, kind) -> {
+                    i -> ui.inlineThread(details, i), details.pull().authored ? null : (at, kind) -> {
                         if (review == this && details == ui.selected && file == change)
                             compose(null, change, at, kind);
                     });
