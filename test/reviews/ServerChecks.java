@@ -126,7 +126,12 @@ final class ServerChecks {
         try (var client = new Bitbucket(host, "example")) {
             var pulls = client.inbox().pulls();
             int start = calls.size();
-            var first = client.overview(pulls.getFirst(), 0);
+            Bitbucket.Overview first;
+            try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                var other = pool.submit(() -> client.overview(pulls.getFirst(), 2));
+                first = client.overview(pulls.getFirst(), 0);
+                assert first == other.get() : "Concurrent opens loaded separate reviews";
+            }
             client.overview(pulls.getLast(), 1);
             var again = client.overview(pulls.getFirst(), 2);
             int reads = calls.size() - start;
@@ -598,6 +603,9 @@ final class ServerChecks {
             catch (IOException expected) { assert expected.getMessage().contains("server profile"); }
             calls.clear();
             Files.writeString(config, profile.formatted(host));
+            var settings = ServerSettings.load(host);
+            assert settings.comparisonCacheBytes == 0 && settings.cachedReviews == 10;
+            assert settings.reviewCacheBytes == 16L << 20 && settings.fileCacheBytes == 32L << 20;
             var inbox = api.inbox();
             assert calls.stream().anyMatch(c -> c.contains("customfield_12") && c.contains("customfield_34") && c.contains("issueKey=DEMO-123"));
             assert inbox.user().equals("alice") && inbox.pulls().size() == 1;

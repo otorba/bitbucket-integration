@@ -68,7 +68,24 @@ All example values are fictional. You can list multiple servers. Each profile is
 * QA applies to the listed issue types or issues with a nonempty array in `testRequiredField`. Leave both settings out to display priority alone. A matching status name or ID clears the warning. An optional single-select field can also clear it when its option ID matches. Supply `validationField` and `validationOption` together.
 * An unavailable Jira connection leaves the queue usable. A missing issue on a configured QA target displays **QA unknown**.
 
-## Scope of 0.5.5
+## Switching between reviews
+
+Return to a recently opened PR to see its cached details immediately. Rider remembers the tab, **Show resolved**, scroll positions, selected files and expanded folders for the ten most recent revisions. It restores **Since my last review** while the comparison is cached. Full and incremental comparisons have separate file selections.
+
+After 30 seconds or a queue refresh, selecting a cached PR also checks the PR, discussion and build in the background. **Refresh reviews** does this for the selected PR right away. An unchanged revision reuses the commits and file list. A new source, target or review commit requires a new comparison. Writes still check current server state.
+
+Each tool window keeps its own in-memory caches. Reconnecting, changing account or closing the session clears them. Set these optional integers in the server profile above and refresh to adjust the limits. Values range from 0 to 512. Zero disables retention for that limit.
+
+| Setting | Default | What it limits |
+| --- | ---: | --- |
+| `cachedReviews` | 10 | Number of review snapshots |
+| `reviewCacheMiB` | 16 | Review details, rendered description and discussion data |
+| `fileCacheMiB` | 32 | Text shared across previews and diffs, up to 512 file revisions |
+| `comparisonCacheMiB` | 8 | Comparison results shared with queue counts, up to 128 revisions |
+
+These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
+
+## Scope of 0.6.0
 
 Rider creates the file tree, commit text and discussion view when you first use them. The tab counts are available as soon as the PR finishes loading. Opening a diff from a discussion also prepares the file tree for navigation. Switching PRs cancels obsolete loads and releases the previous review’s documents. Markdown previews download only the displayed revision.
 

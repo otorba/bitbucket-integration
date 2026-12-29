@@ -4,6 +4,13 @@
 
 Let a reviewer find assigned Bitbucket Data Center pull requests across repositories, read the changes and discussion, and respond in Rider without checking out a branch. Keep server connections, credentials and team-specific rules outside the project.
 
+## Switching and caching
+
+* Open two reviews and return to the first within 30 seconds. Expect no detail requests on return. Restore the selected tab, resolved-thread visibility, scroll positions, expanded folders and file selection by revision. Keep full and incremental views separate. Release inactive Swing documents and models.
+* Coalesce concurrent loads of the same review, comparison or file revision. Prioritize the selected tab on cold opens and debounce cold keyboard navigation. Discard responses after cancellation or a selection change.
+* On refresh or after expiry, display matching cached details while rechecking assignment, discussion and build. Reuse unchanged commits and files. Reject obsolete revisions. Always validate writes remotely and invalidate the affected cached data even after uncertain delivery.
+* Share immutable text by repository, path and hash across previews and diffs. Share small comparison lists with queue counts. Bound caches by entry count and estimated bytes as documented in the README. Verify eviction, oversized results, account isolation and clearing during an active load.
+
 ## Inbox
 
 * Use the authenticated user's identity from the Bitbucket REST response. Load every page of open reviewer assignments and check membership against each PR's reviewer list. Include both project and repository in the identifier because PR numbers are local to a repository.
