@@ -122,7 +122,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             ui.addHierarchyListener(e -> {
                 if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) visibleAuthorUpdate();
             });
-            ui.conversation.addHierarchyListener(e -> {
+            ui.discussion.conversation.addHierarchyListener(e -> {
                 if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) readAuthor();
             });
             alerts = prefs.getBoolean(PREFIX + "alerts", false);
@@ -232,19 +232,19 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
 
         private void toggleReaction(Reaction reaction) {
             if (busy) return;
-            var discussion = ui.discussion;
+            var discussion = ui.discussion.model;
             var pull = ui.selected.pull();
             var client = api;
             beginRequest();
             ui.status.setText("Updating reaction…");
             background(() -> reaction.toggle(client, pull), mine -> {
                 busy = false;
-                if (discussion != ui.discussion) return;
-                ui.reacted(reaction, mine);
+                if (discussion != ui.discussion.model) return;
+                ui.discussion.reacted(reaction, mine);
                 ui.status.setText(notice);
             }, error -> {
                 busy = false;
-                if (discussion != ui.discussion) return;
+                if (discussion != ui.discussion.model) return;
                 ui.showError(error);
                 refresh(ui.status.getText());
             });
@@ -460,7 +460,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         }
 
         private void readAuthor() {
-            if (ui.full == null || !ui.full.pull().authored || !ui.conversation.isShowing()) return;
+            if (ui.full == null || !ui.full.pull().authored || !ui.discussion.conversation.isShowing()) return;
             var latest = badge.current(host, account);
             if (latest == null) return;
             var p = ui.full.pull();
@@ -756,7 +756,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 panel = DiffManager.getInstance().createRequestPanel(project, getDisposable(), getWindow());
                 ui.ensureFiles();
                 comments = new CommentNavigation(ui.files, details.threads(), (target, thread) -> view(target, false, thread));
-                resolved.setSelected(ui.resolved.isSelected());
+                resolved.setSelected(ui.discussion.resolved.isSelected());
                 resolved.addActionListener(e -> display(file, pair, currentThread));
                 showDrafts.addActionListener(e -> {
                     doCancelAction();
@@ -842,8 +842,8 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                     request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE,
                         Pair.create(ReviewDiff.side(file, anchor), ReviewDiff.editorLine(anchor)));
                 }
-                scrollToAnchor = ReviewDiff.attach(request, file, ui.discussion, resolved.isSelected(),
-                    i -> ui.inlineThread(details, i), details.pull().authored ? null : (at, kind) -> {
+                scrollToAnchor = ReviewDiff.attach(request, file, ui.discussion.model, resolved.isSelected(),
+                    i -> ui.discussion.inlineThread(details, i), details.pull().authored ? null : (at, kind) -> {
                         if (review == this && details == ui.selected && file == change)
                             compose(null, change, at, kind);
                     });

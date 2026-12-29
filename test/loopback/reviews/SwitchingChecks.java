@@ -64,19 +64,19 @@ final class SwitchingChecks {
         var file = panel.full.files().get(1);
         panel.files.select(file);
         panel.files.collapseRow(0);
-        panel.resolved.setSelected(true);
+        panel.discussion.resolved.setSelected(true);
         var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
         long bytes = bean.getCurrentThreadAllocatedBytes();
         long start = System.nanoTime();
         for (int i = 0; i < 10; i++) {
             panel.queue.setSelectedIndex(1);
             panel.tabs.setSelectedIndex(3);
-            panel.resolved.setSelected(false);
+            panel.discussion.resolved.setSelected(false);
             panel.queue.setSelectedIndex(0);
             if (i == 0) System.out.printf(Locale.ROOT, "First warm pair %.1f ms%n", (System.nanoTime() - start) / 1e6);
             assert panel.tabs.getSelectedIndex() == 1 : "Returning to Changes opened tab " + panel.tabs.getSelectedIndex();
             assert file.equals(panel.files.selectedFile()) && panel.files.isCollapsed(0) : "Lost file selection or expansion";
-            assert panel.resolved.isSelected();
+            assert panel.discussion.resolved.isSelected();
         }
         System.out.printf(Locale.ROOT, "20 warm switches averaged %.2f ms and %.3f MiB allocated per switch on EDT%n",
             (System.nanoTime() - start) / 20e6, (bean.getCurrentThreadAllocatedBytes() - bytes) / 20.0 / 1048576);
@@ -86,7 +86,7 @@ final class SwitchingChecks {
         var current = panel.full;
         var updated = new Bitbucket.Details(current.pull(), current.from(), current.to(), current.files(),
             current.threads(), current.commits(), "Build failed", current.linearSinceReview());
-        panel.details(updated, updated, "", panel.discussion, null);
+        panel.details(updated, updated, "", panel.discussion.model, null);
         assert panel.files.getModel() == model : "Revalidation rebuilt an unchanged file tree";
         assert panel.selected.build().equals("Build failed");
     }

@@ -48,7 +48,7 @@ final class ReviewPanelChecks {
         assert panel.files.selectedFile().equals(d.files().getFirst());
         assert panel.approve.isEnabled() && panel.preview.isEnabled();
         panel.tabs.setSelectedIndex(2);
-        assert panel.conversation.getText().contains("plan.md:2") && panel.conversation.getText().contains("Yes");
+        assert panel.discussion.conversation.getText().contains("plan.md:2") && panel.discussion.conversation.getText().contains("Yes");
     }
 
     private static void panelLayout(Bitbucket.Details d) {

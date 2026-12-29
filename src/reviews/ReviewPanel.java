@@ -10,14 +10,12 @@ import javax.swing.*;
 import javax.swing.event.*;
 import javax.swing.text.html.*;
 import java.awt.*;
-import java.lang.ref.WeakReference;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.StringJoiner;
 import java.util.function.*;
 import reviews.ReviewChanges.Change;
 import static reviews.Bitbucket.*;
@@ -28,7 +26,7 @@ final class ReviewPanel extends JPanel {
     static final Color GREEN = new JBColor(0x20733D, 0x89C990), RED = new JBColor(0xAD302D, 0xFF998B);
     private static final Color AMBER = new JBColor(0x8B5700, 0xEAC07D);
     private static final Color MUTED = JBColor.namedColor("Label.infoForeground", new JBColor(0x646A73, 0xADB3BD));
-    private static final Color ACCENT = new JBColor(0x255FCC, 0x88B4FF);
+    static final Color ACCENT = new JBColor(0x255FCC, 0x88B4FF);
 
     final JButton pin = new JButton(), review = new JButton("Review ▾") {
         @Override public boolean isDefaultButton() { return true; }
@@ -46,7 +44,6 @@ final class ReviewPanel extends JPanel {
     final JComboBox<String> order = new JComboBox<>(new String[]{"By deadline", "By priority"});
     final JCheckBox since = new JCheckBox("Since my last review");
     final JLabel comparisonHint = label("");
-    final JCheckBox resolved = new JCheckBox("Show resolved");
     final JBList<Pull> queue = new JBList<>() {
         @Override public boolean getScrollableTracksViewportWidth() { return true; }
     };
@@ -54,7 +51,7 @@ final class ReviewPanel extends JPanel {
     final JLabel status = label("Open the tool window options and choose Account to connect to Bitbucket.");
     final JLabel count = label(""), title = label("Select a pull request"), number = label(""), summary = label("");
     final JLabel build = label(""), tasks = label("");
-    final JEditorPane description = reader(), conversation = reader();
+    final JEditorPane description = reader();
     final JTextArea commits = new JTextArea();
     final DraftPanel drafts = new DraftPanel();
     final JTabbedPane tabs = new JBTabbedPane();
@@ -66,12 +63,11 @@ final class ReviewPanel extends JPanel {
     private Map<String, Pull> authored = Map.of();
     private String otherSearch = "";
     private Object otherVersion = "All versions";
-    Discussion discussion;
-    private final Map<Integer, WeakReference<JEditorPane>> inlineReaders = new HashMap<>();
+    final DiscussionView discussion;
     private String pendingOverview;
     private JsonObject pendingDiff;
     private List<String> pendingChecks;
-    private boolean pendingDiscussion, adjusting, retrying;
+    private boolean adjusting, retrying;
     private Pull active;
     // Only indices, scroll offsets and expansion bits survive a switch. Never retain a Swing model.
     private static final class View {
@@ -90,6 +86,8 @@ final class ReviewPanel extends JPanel {
         super(new BorderLayout());
         this.select = select;
         this.onThread = onThread;
+        discussion = new DiscussionView(() -> selected, this::threadAction,
+            reaction -> firePropertyChange("toggleReaction", null, reaction));
         search.getEmptyText().setText("Search PRs");
         search.getAccessibleContext().setAccessibleName("Search PRs");
         versions.setPrototypeDisplayValue("All versions");
@@ -183,18 +181,17 @@ final class ReviewPanel extends JPanel {
         });
         changes.add(row(since, comparisonHint), BorderLayout.NORTH);
         tabs.addTab("Changes", changes);
-        tabs.addTab("Discussion", withBar(scroll(conversation), resolved));
+        tabs.addTab("Discussion", withBar(scroll(discussion.conversation), discussion.resolved));
         tabs.addTab("Commits", scroll(commits));
         tabs.addTab("My drafts (0)", drafts);
         tabs.addChangeListener(e -> {
             pendingDiff = null;
             showSelectedTab();
         });
-        resolved.addActionListener(e -> {
+        discussion.resolved.addActionListener(e -> {
             updateDiscussionCount();
             showThreads();
         });
-        bindThreadLinks(conversation, null);
         empty.setHorizontalAlignment(SwingConstants.CENTER);
         empty.setForeground(MUTED);
         var body = new JPanel(new CardLayout());
@@ -334,9 +331,9 @@ final class ReviewPanel extends JPanel {
     private void remember() {
         if (full == null) return;
         view.tab = tabs.getSelectedIndex();
-        view.resolved = resolved.isSelected();
+        view.resolved = discussion.resolved.isSelected();
         if (pendingOverview == null) view.scroll[0] = description.getVisibleRect().y;
-        if (!pendingDiscussion) view.scroll[2] = conversation.getVisibleRect().y;
+        if (!discussion.pending) view.scroll[2] = discussion.conversation.getVisibleRect().y;
         if (commits.getDocument().getLength() != 0) view.scroll[3] = commits.getVisibleRect().y;
         rememberFiles();
         views.put(full.pull().revision, view);
@@ -363,7 +360,7 @@ final class ReviewPanel extends JPanel {
             view = new View();
             if (mine()) tabs.setSelectedIndex(2);
         } else tabs.setSelectedIndex(view.tab);
-        resolved.setSelected(view.resolved);
+        discussion.resolved.setSelected(view.resolved);
         var p = active;
         if (p != null) {
             since.setVisible(!p.authored);
@@ -426,13 +423,9 @@ final class ReviewPanel extends JPanel {
         pendingOverview = null;
         pendingDiff = null;
         pendingChecks = null;
-        pendingDiscussion = false;
-        discussion = null;
-        inlineReaders.clear();
-        conversation.setToolTipText(null);
-        for (var pane : List.of(description, conversation)) {
-            if (pane.getDocument().getLength() > 0) pane.setDocument(pane.getEditorKit().createDefaultDocument());
-        }
+        discussion.display(null);
+        if (description.getDocument().getLength() > 0)
+            description.setDocument(description.getEditorKit().createDefaultDocument());
         if (commits.getDocument().getLength() > 0) commits.setDocument(new javax.swing.text.PlainDocument());
         if (files.getRowCount() > 0) files.display(null, null);
     }
@@ -454,8 +447,7 @@ final class ReviewPanel extends JPanel {
     void details(Details d, Details initial, String html, Discussion discussion, List<String> saved) {
         remember();
         full = d;
-        if (this.discussion != discussion) inlineReaders.clear();
-        this.discussion = discussion;
+        this.discussion.display(discussion);
         var p = d.pull();
         build.setText(d.build());
         build.setForeground(switch (d.build()) {
@@ -480,7 +472,6 @@ final class ReviewPanel extends JPanel {
             people.add(item);
         }
         pendingOverview = html;
-        pendingDiscussion = true;
         updateDiscussionCount();
         if (selected != null && selected.files() == initial.files() && selected.pull().sameComparison(initial.pull())) {
             // Mutable data changed while this tree was visible. Retain its live selection and checks.
@@ -563,7 +554,7 @@ final class ReviewPanel extends JPanel {
                 pendingOverview = null;
             }
             case 1 -> ensureFiles();
-            case 2 -> { if (pendingDiscussion) showThreads(); }
+            case 2 -> { if (discussion.pending) showThreads(); }
             case 3 -> {
                 if (commits.getDocument().getLength() != 0) return;
                 commits.setText(String.join("\n\n", full.commits()));
@@ -587,93 +578,23 @@ final class ReviewPanel extends JPanel {
         restoreScroll(files, view.range ? 4 : 1);
     }
 
-    private void bindThreadLinks(JEditorPane pane, Details owner) {
-        pane.addHyperlinkListener(e -> {
-            if (e.getEventType() == HyperlinkEvent.EventType.EXITED) {
-                pane.setToolTipText(null);
-                return;
-            }
-            if (selected == null ||
-                (owner != null && owner != selected) || e.getSourceElement().getDocument() != pane.getDocument()) return;
-            if (e.getDescription().startsWith("toggle/")) {
-                var reaction = discussion.reactions.get(Integer.parseInt(e.getDescription(), 7, e.getDescription().length(), 10));
-                if (reaction.users().isEmpty()) return;
-                if (e.getEventType() == HyperlinkEvent.EventType.ENTERED)
-                    pane.setToolTipText(EmojiPicker.tooltip(reaction.users(), selected.pull().me, null));
-                else firePropertyChange("toggleReaction", null, reaction);
-                return;
-            }
-            if (e.getEventType() != HyperlinkEvent.EventType.ACTIVATED) return;
-            String[] link = e.getDescription().split("/");
-            var thread = selected.threads().get(Integer.parseInt(link[1]));
-            for (int i = 2; i < link.length; i++)
-                thread = thread.getAsJsonArray("comments").get(Integer.parseInt(link[i])).getAsJsonObject();
-            if ("diff".equals(link[0]) && selected.files() == null) {
-                // While Changes loads, follow the latest click without restarting the request.
-                boolean loading = pendingDiff != null;
-                pendingDiff = thread;
-                if (!loading) firePropertyChange("loadTab", -1, 1);
-            } else onThread.accept(link[0], thread);
-        });
-    }
-
-    void reacted(Reaction reaction, int mine) {
-        var old = reaction.html();
-        reaction.apply(selected.pull().me, mine);
-        int root = reaction.root();
-        discussion.messages[root] = discussion.messages[root].replace(old, reaction.html());
-        if (!pendingDiscussion) updateReaction(conversation, reaction);
-        var ref = inlineReaders.get(root);
-        var reader = ref == null ? null : ref.get();
-        if (reader != null) updateReaction(reader, reaction);
-    }
-
-    private static void updateReaction(JEditorPane pane, Reaction reaction) {
-        var doc = (HTMLDocument) pane.getDocument();
-        var link = doc.getElement("reaction-" + reaction.index());
-        if (link == null) return; // Resolved threads may be hidden.
-        pane.setToolTipText(null);
-        try {
-            int start = link.getStartOffset();
-            doc.replace(start, link.getEndOffset() - start, reaction.label(), link.getAttributes());
-        } catch (javax.swing.text.BadLocationException e) { throw new IllegalStateException(e); }
-    }
-
-    JComponent inlineThread(Details d, int index) {
-        var pane = reader();
-        pane.setText("<html><body>" + threadHtml(d.threads().get(index), index, discussion.messages[index], true, d.pull().authored) + "</body></html>");
-        pane.setCaretPosition(0);
-        bindThreadLinks(pane, d);
-        inlineReaders.put(index, new WeakReference<>(pane));
-        var scroll = new JBScrollPane(pane);
-        scroll.setBorder(BorderFactory.createCompoundBorder(JBUI.Borders.empty(4, 8),
-            BorderFactory.createMatteBorder(0, JBUI.scale(3), 0, 0, ACCENT)));
-        pane.setSize(JBUI.scale(480), Short.MAX_VALUE);
-        scroll.setPreferredSize(new Dimension(JBUI.scale(500), Math.min(JBUI.scale(200), pane.getPreferredSize().height + JBUI.scale(14))));
-        return scroll;
+    private void threadAction(String action, JsonObject thread) {
+        if ("diff".equals(action) && selected.files() == null) {
+            // While Changes loads, follow the latest click without restarting the request.
+            boolean loading = pendingDiff != null;
+            pendingDiff = thread;
+            if (!loading) firePropertyChange("loadTab", -1, 1);
+        } else onThread.accept(action, thread);
     }
 
     private void updateDiscussionCount() {
-        int shown = discussion.messages.length - (resolved.isSelected() ? 0 : discussion.closed);
-        tabs.setTitleAt(2, "Discussion (" + shown + ")");
-        resolved.setText("Show resolved (" + discussion.closed + ")");
+        tabs.setTitleAt(2, "Discussion (" + discussion.visibleCount() + ")");
     }
 
     private void showThreads() {
         if (selected == null) return;
-        var body = new StringJoiner("<hr>", "<html><body>", "</body></html>");
-        pendingDiscussion = false;
-        for (int i = 0; i < discussion.messages.length; i++) {
-            if (!resolved.isSelected() && settled(selected.threads().get(i))) continue;
-            body.add(threadHtml(selected.threads().get(i), i, discussion.messages[i], false, selected.pull().authored));
-        }
-        int shown = discussion.messages.length - (resolved.isSelected() ? 0 : discussion.closed);
-        if (shown == 0) body.add(discussion.messages.length == 0 ? "No discussion yet" : "All threads resolved");
-        conversation.setToolTipText(null);
-        conversation.setDocument(conversation.getEditorKit().createDefaultDocument());
-        conversation.setText(body.toString());
-        conversation.setCaretPosition(0);
-        restoreScroll(conversation, 2);
+        discussion.showThreads(selected);
+        restoreScroll(discussion.conversation, 2);
     }
 
     private static final class Card extends JPanel implements ListCellRenderer<Pull> {

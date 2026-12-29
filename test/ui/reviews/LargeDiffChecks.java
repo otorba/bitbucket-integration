@@ -68,7 +68,7 @@ final class LargeDiffChecks {
         assert panel.tabs.indexOfTab("Changes (9000)") == 1 && panel.tabs.indexOfTab("Discussion (80)") == 2;
         assert panel.tabs.indexOfTab("Commits (1000)") == 3;
         assert panel.files.getRowCount() == 0 : "Overview created " + panel.files.getRowCount() + " hidden file rows";
-        assert panel.commits.getDocument().getLength() == 0 && !panel.conversation.getText().contains("Yes");
+        assert panel.commits.getDocument().getLength() == 0 && !panel.discussion.conversation.getText().contains("Yes");
         panel.tabs.setSelectedIndex(3);
         assert panel.commits.getText().contains("Message");
         panel.ensureFiles(); // Open a diff from outside the Changes tab.

@@ -20,8 +20,8 @@ final class ReactionsChecks {
                 panel.openAuthor(p.key);
                 panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
                 panel.addPropertyChangeListener("toggleReaction", e -> toggles.add((Presentation.Reaction) e.getNewValue()));
-                readers.add(panel.conversation);
-                var inline = (javax.swing.JScrollPane) panel.inlineThread(review.data(), 0);
+                readers.add(panel.discussion.conversation);
+                var inline = (javax.swing.JScrollPane) panel.discussion.inlineThread(review.data(), 0);
                 readers.add((javax.swing.JEditorPane) inline.getViewport().getView());
             });
             int before = site.calls.size();
@@ -39,7 +39,7 @@ final class ReactionsChecks {
                 String label = step == 0 ? "👍 1" : "👍 2";
                 boolean last = step == 2;
                 javax.swing.SwingUtilities.invokeAndWait(() -> {
-                    owner[0].reacted(reaction, mine);
+                    owner[0].discussion.reacted(reaction, mine);
                     var message = review.discussion().messages[0];
                     assert message.contains(label) && message.contains("toggle/2") != last : message;
                     for (var reader : readers) {

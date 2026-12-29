@@ -30,7 +30,7 @@ final class AuthorTabsChecks {
             panel.authored(Map.of(p.key, p), false);
             panel.openAuthor(p.key);
             panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
-            assert panel.tabs.getSelectedIndex() == 2 && panel.conversation.getText().contains("Question");
+            assert panel.tabs.getSelectedIndex() == 2 && panel.discussion.conversation.getText().contains("Question");
             panel.addPropertyChangeListener("loadTab", e -> requests.add((Integer) e.getNewValue()));
         });
 
@@ -61,7 +61,7 @@ final class AuthorTabsChecks {
                 assert loaded.files().size() == 3 && loaded.from().equals("mergebase");
                 assert panel.tabs.indexOfTab("Changes (3)") == 1 && panel.files.selectedFile() == loaded.files().getFirst();
                 assert panel.diff.isEnabled() && panel.preview.isEnabled() && !panel.inline.isVisible() && !panel.since.isVisible();
-                var inline = (javax.swing.JScrollPane) panel.inlineThread(loaded, 0);
+                var inline = (javax.swing.JScrollPane) panel.discussion.inlineThread(loaded, 0);
                 var body = ((javax.swing.JEditorPane) inline.getViewport().getView()).getText();
                 assert body.contains("Reply") && !body.contains("Resolve");
             });
@@ -115,10 +115,10 @@ final class AuthorTabsChecks {
                 panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
                 assert !panel.approve.isEnabled() && !panel.needs.isEnabled() && !panel.mark.isEnabled();
                 assert !panel.review.isVisible() && !panel.drafts.add.isVisible() && !panel.comment.isEnabled();
-                assert panel.conversation.getText().contains("plan.md:2") && panel.conversation.getText().contains("Yes");
-                var reply = link(panel.conversation, "reply/0");
-                panel.conversation.fireHyperlinkUpdate(reply);
-                assert !panel.conversation.getText().contains("resolve/") && replies.equals(List.of(parent));
+                assert panel.discussion.conversation.getText().contains("plan.md:2") && panel.discussion.conversation.getText().contains("Yes");
+                var reply = link(panel.discussion.conversation, "reply/0");
+                panel.discussion.conversation.fireHyperlinkUpdate(reply);
+                assert !panel.discussion.conversation.getText().contains("resolve/") && replies.equals(List.of(parent));
                 loads.clear();
                 panel.display(List.of(assigned));
                 panel.authored(Map.of(p.key, p), false);
@@ -128,7 +128,7 @@ final class AuthorTabsChecks {
                 assert panel.filter.isVisible() && panel.order.isVisible() && "All assigned".equals(panel.filter.getSelectedItem());
                 assert panel.search.getText().equals("73") && panel.versions.getSelectedIndex() == 1;
                 assert panel.queue.getModel().getElementAt(0) == assigned && panel.full == null;
-                panel.conversation.fireHyperlinkUpdate(reply);
+                panel.discussion.conversation.fireHyperlinkUpdate(reply);
                 assert replies.size() == 1;
                 panel.queue.setSelectedIndex(0);
                 assert panel.review.isVisible() && panel.tabs.isEnabledAt(1) && panel.drafts.add.isVisible();
