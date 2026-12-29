@@ -127,7 +127,12 @@ final class ChangedFiles extends CheckboxTreeBase {
         if (revealAfterLayout && getHeight() > 0) {
             revealAfterLayout = false;
             var bounds = getPathBounds(getSelectionPath());
-            if (bounds != null) scrollRectToVisible(bounds);
+            if (bounds != null) {
+                // Leave context above and below when the status bar or tab toolbar changes height.
+                int height = getParent().getHeight();
+                bounds.grow(0, Math.max(0, (height - bounds.height) / 2));
+                scrollRectToVisible(bounds);
+            }
         }
     }
 
