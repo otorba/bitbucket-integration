@@ -13,6 +13,7 @@ import java.awt.*;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.StringJoiner;
 import java.util.function.*;
@@ -63,6 +64,15 @@ final class ReviewPanel extends JPanel {
     private List<String> pendingChecks;
     private boolean pendingDiscussion, adjusting;
     private Pull active;
+    // Only indices, scroll offsets and expansion bits survive a switch. Never retain a Swing model.
+    private static final class View {
+        int tab;
+        boolean resolved, range;
+        final int[] scroll = new int[5];
+        ChangedFiles.Position allFiles, rangeFiles;
+    }
+    private final LinkedHashMap<Revision, View> views = new LinkedHashMap<>(16, .75f, true);
+    private View view = new View();
     private final Consumer<Pull> select;
     private final BiConsumer<String, JsonObject> onThread;
     Details selected, full;
@@ -136,6 +146,7 @@ final class ReviewPanel extends JPanel {
         var changes = withBar(scroll(files), fileBar);
         comparisonHint.setForeground(MUTED);
         since.addActionListener(e -> {
+            rememberFiles();
             if (since.isSelected()) {
                 files.display(null, null);
                 loadingChanges(0);
@@ -199,6 +210,7 @@ final class ReviewPanel extends JPanel {
         pulls.stream().map(Pull::version).distinct().sorted().forEach(versions::addItem);
         versions.setSelectedItem(old);
         render(true);
+        if (pulls.isEmpty()) views.clear();
     }
 
     void render(boolean reload) {
@@ -241,9 +253,43 @@ final class ReviewPanel extends JPanel {
         pin.getAccessibleContext().setAccessibleName(pin.getToolTipText());
     }
 
+    private void rememberFiles() {
+        if (pendingChecks != null || selected == null || files.getRowCount() == 0) return;
+        if (selected == full) view.allFiles = files.position();
+        else view.rangeFiles = files.position();
+        view.scroll[selected == full ? 1 : 4] = files.getVisibleRect().y;
+    }
+
+    private void remember() {
+        if (full == null) return;
+        view.tab = tabs.getSelectedIndex();
+        view.resolved = resolved.isSelected();
+        if (pendingOverview == null) view.scroll[0] = description.getVisibleRect().y;
+        if (!pendingDiscussion) view.scroll[2] = conversation.getVisibleRect().y;
+        if (commits.getDocument().getLength() != 0) view.scroll[3] = commits.getVisibleRect().y;
+        rememberFiles();
+        views.put(full.pull().revision, view);
+        if (views.size() > 10) views.pollFirstEntry();
+    }
+
+    private void restoreScroll(JComponent component, int index) {
+        int y = view.scroll[index];
+        if (y == 0) return;
+        var owner = selected;
+        SwingUtilities.invokeLater(() -> {
+            if (selected == owner && component.getParent() instanceof JViewport viewport)
+                ((JScrollPane) viewport.getParent()).getVerticalScrollBar().setValue(y);
+        });
+    }
+
     private void changeSelection() {
+        remember();
         active = queue.getSelectedValue();
         clear();
+        view = active == null ? null : views.get(active.revision);
+        if (view == null) view = new View();
+        else tabs.setSelectedIndex(view.tab);
+        resolved.setSelected(view.resolved);
         var p = active;
         if (p != null) {
             header.setVisible(true);
@@ -301,7 +347,16 @@ final class ReviewPanel extends JPanel {
         tabs.setTitleAt(tabs.indexOfComponent(drafts), "My drafts (" + entries.size() + ")");
     }
 
-    void details(Details d, String html, Discussion discussion, List<String> saved) {
+    Details initial(Bitbucket client, Details d) {
+        if (view.range) {
+            var range = client.cachedRange(d);
+            if (range != null) return range;
+        }
+        return d;
+    }
+
+    void details(Details d, Details initial, String html, Discussion discussion, List<String> saved) {
+        remember();
         full = d;
         this.discussion = discussion;
         var p = d.pull();
@@ -332,7 +387,11 @@ final class ReviewPanel extends JPanel {
         pendingDiscussion = true;
         updateDiscussionCount();
         tabs.setTitleAt(3, "Commits (" + d.commits().size() + ")");
-        comparison(d, saved);
+        if (selected != null && selected.files() == initial.files() && selected.pull().sameComparison(initial.pull())) {
+            // Mutable data changed while this tree was visible. Retain its live selection and checks.
+            selected = initial;
+            showSelectedTab();
+        } else comparison(initial, saved);
         approve.setText(p.approved ? "Unapprove" : "Approve");
         needs.setText("NEEDS_WORK".equals(p.status) ? "Clear needs work" : "Needs work");
         approve.setEnabled(!p.draft);
@@ -349,7 +408,8 @@ final class ReviewPanel extends JPanel {
 
     void comparison(Details d, List<String> saved) {
         selected = d;
-        since.setSelected(d != full);
+        view.range = d != full;
+        since.setSelected(view.range);
         var p = full.pull();
         if (d != full && active != null && active.sameComparison(p)) {
             active.filesSinceReview = d.files().size();
@@ -376,6 +436,7 @@ final class ReviewPanel extends JPanel {
                 if (pendingOverview == null) return;
                 description.setText(pendingOverview);
                 description.setCaretPosition(0);
+                restoreScroll(description, 0);
                 pendingOverview = null;
             }
             case 1 -> ensureFiles();
@@ -384,6 +445,7 @@ final class ReviewPanel extends JPanel {
                 if (commits.getDocument().getLength() != 0) return;
                 commits.setText(String.join("\n\n", full.commits()));
                 commits.setCaretPosition(0);
+                restoreScroll(commits, 3);
             }
         }
     }
@@ -393,7 +455,8 @@ final class ReviewPanel extends JPanel {
         if (pendingChecks == null) return;
         var saved = pendingChecks;
         pendingChecks = null;
-        files.display(selected, saved);
+        files.display(selected, saved, view.range ? view.rangeFiles : view.allFiles);
+        restoreScroll(files, view.range ? 4 : 1);
     }
 
     private void bindThreadLinks(JEditorPane pane, Details owner) {
@@ -437,6 +500,7 @@ final class ReviewPanel extends JPanel {
         conversation.setDocument(conversation.getEditorKit().createDefaultDocument());
         conversation.setText(body.toString());
         conversation.setCaretPosition(0);
+        restoreScroll(conversation, 2);
     }
 
     private static final class Card extends JPanel implements ListCellRenderer<Pull> {

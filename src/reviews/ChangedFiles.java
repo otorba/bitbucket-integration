@@ -12,6 +12,26 @@ import static reviews.Bitbucket.*;
 final class ChangedFiles extends CheckboxTreeBase {
     final JButton next = new JButton("Next unreviewed");
     private static final int EXPAND_ALL_LIMIT = 500;
+    private static final class Folder extends CheckedTreeNode {
+        final int index;
+        Folder(String name, int index) {
+            super(name);
+            this.index = index;
+            setEnabled(false);
+        }
+    }
+
+    record Position(int selected, BitSet expanded) {}
+
+    Position position() {
+        var expanded = new BitSet();
+        var paths = getExpandedDescendants(new TreePath(getModel().getRoot()));
+        if (paths != null) while (paths.hasMoreElements()) {
+            if (paths.nextElement().getLastPathComponent() instanceof Folder folder) expanded.set(folder.index);
+        }
+        return new Position(getLastSelectedPathComponent() instanceof FileNode node ? node.position : -1, expanded);
+    }
+
     private static final class FileNode extends CheckedTreeNode {
         int position;
         FileNode(Change file) { super(file); }
@@ -114,6 +134,10 @@ final class ChangedFiles extends CheckboxTreeBase {
     }
 
     void display(Details d, List<String> saved) {
+        display(d, saved, null);
+    }
+
+    void display(Details d, List<String> saved, Position position) {
         int size = d == null ? 0 : d.files().size();
         nodes = HashMap.newHashMap(size);
         order = new FileNode[size];
@@ -126,8 +150,7 @@ final class ChangedFiles extends CheckboxTreeBase {
             for (var file : d.files()) {
                 int slash = file.path().lastIndexOf('/');
                 var parent = slash < 0 ? root : folders.computeIfAbsent(file.path().substring(0, slash), path -> {
-                    var folder = new CheckedTreeNode(path);
-                    folder.setEnabled(false);
+                    var folder = new Folder(path, root.getChildCount());
                     root.add(folder);
                     return folder;
                 });
@@ -147,10 +170,15 @@ final class ChangedFiles extends CheckboxTreeBase {
             }
         }
         setModel(new DefaultTreeModel(root));
-        if (size <= EXPAND_ALL_LIMIT) {
+        if (position != null) {
+            var bits = position.expanded;
+            for (int i = bits.nextSetBit(0); i >= 0 && i < root.getChildCount(); i = bits.nextSetBit(i + 1))
+                expandPath(new TreePath(((CheckedTreeNode) root.getChildAt(i)).getPath()));
+        } else if (size <= EXPAND_ALL_LIMIT) {
             for (var folder : folders.values()) expandPath(new TreePath(folder.getPath()));
         }
-        if (size > 0) select(order[0].file());
+        if (size > 0 && (position == null || position.selected >= 0))
+            select(order[position != null && position.selected < size ? position.selected : 0].file());
         updateNext();
     }
 

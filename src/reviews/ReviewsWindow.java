@@ -336,7 +336,9 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private void display(Overview result) {
             var p = result.data().pull();
             drafts = new Drafts(prefs, scope, p);
-            ui.details(result.data(), result.html(), result.discussion(), prefs.getList(progressKey(p, false)));
+            var initial = ui.initial(api, result.data());
+            ui.details(result.data(), initial, result.html(), result.discussion(),
+                prefs.getList(progressKey(p, initial != result.data())));
             ui.showDrafts(drafts);
             ui.status.setText(notice);
         }

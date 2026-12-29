@@ -132,6 +132,8 @@ final class ServerChecks {
             int reads = calls.size() - start;
             System.out.println("A → B → A detail requests: " + reads);
             assert reads == 10 : "Returning to the first review made " + (reads - 10) + " extra requests";
+            javax.swing.SwingUtilities.invokeAndWait(() -> switchReviews(client, pulls));
+            assert calls.size() - start == reads;
             assert again == first : "Repeated Markdown and discussion preparation";
             assert client.cached(pulls.getFirst()) == first && client.fresh(first);
             for (var edit : List.of(REQUEST.replace("head", "new"), REQUEST.replace("target", "other"),
@@ -161,6 +163,46 @@ final class ServerChecks {
         }
     }
 
+    private static void switchReviews(Bitbucket client, List<Pull> pulls) {
+        var owner = new ReviewPanel[1];
+        var panel = owner[0] = new ReviewPanel(p -> {
+            if (p == null) return;
+            var review = client.cached(p);
+            owner[0].details(review.data(), owner[0].initial(client, review.data()), review.html(), review.discussion(), null);
+        }, (action, thread) -> {}, () -> {});
+        panel.display(pulls);
+        panel.queue.setSelectedIndex(0);
+        panel.tabs.setSelectedIndex(1);
+        var file = panel.full.files().get(1);
+        panel.files.select(file);
+        panel.files.collapseRow(0);
+        panel.resolved.setSelected(true);
+        var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+        long bytes = bean.getCurrentThreadAllocatedBytes();
+        long start = System.nanoTime();
+        for (int i = 0; i < 10; i++) {
+            panel.queue.setSelectedIndex(1);
+            panel.tabs.setSelectedIndex(3);
+            panel.resolved.setSelected(false);
+            panel.queue.setSelectedIndex(0);
+            if (i == 0) System.out.printf(Locale.ROOT, "First warm pair %.1f ms%n", (System.nanoTime() - start) / 1e6);
+            assert panel.tabs.getSelectedIndex() == 1 : "Returning to Changes opened tab " + panel.tabs.getSelectedIndex();
+            assert file.equals(panel.files.selectedFile()) && panel.files.isCollapsed(0) : "Lost file selection or expansion";
+            assert panel.resolved.isSelected();
+        }
+        System.out.printf(Locale.ROOT, "20 warm switches averaged %.2f ms and %.3f MiB allocated per switch on EDT%n",
+            (System.nanoTime() - start) / 20e6, (bean.getCurrentThreadAllocatedBytes() - bytes) / 20.0 / 1048576);
+        panel.display(pulls);
+        assert file.equals(panel.files.selectedFile()) && panel.files.isCollapsed(0);
+        var model = panel.files.getModel();
+        var current = panel.full;
+        var updated = new Bitbucket.Details(current.pull(), current.from(), current.to(), current.files(),
+            current.threads(), current.commits(), "Build failed", current.linearSinceReview());
+        panel.details(updated, updated, "", panel.discussion, null);
+        assert panel.files.getModel() == model : "Revalidation rebuilt an unchanged file tree";
+        assert panel.selected.build().equals("Build failed");
+    }
+
     private void reuseFiles(String host, Bitbucket.Details d) throws Exception {
         try (var client = new Bitbucket(host, "example")) {
             var move = d.files().getFirst();
@@ -177,6 +219,24 @@ final class ServerChecks {
             start = calls.size();
             assert client.file(range, range.files().getFirst()).equals(new Bitbucket.FilePair("last reviewed", "after"));
             assert calls.size() == start + 1 : "Expected only the other base";
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
+                panel.display(List.of(d.pull()));
+                panel.queue.setSelectedIndex(0);
+                panel.tabs.setSelectedIndex(1);
+                var discussion = new Presentation.Discussion(d.threads());
+                panel.details(d, d, "", discussion, null);
+                panel.files.select(d.files().getLast());
+                panel.since.doClick(0);
+                panel.comparison(range, null);
+                panel.queue.clearSelection();
+                panel.queue.setSelectedIndex(0);
+                panel.details(d, panel.initial(client, d), "", discussion, null);
+                assert panel.since.isSelected() && panel.selected.files() == range.files();
+                panel.since.doClick(0);
+                panel.comparison(d, null);
+                assert panel.files.selectedFile() == d.files().getLast();
+            });
             client.clearCaches();
             rangeSize = 2500;
             assert client.countSinceReview(d.pull()) == rangeSize && client.cachedRange(d) == null;
@@ -481,7 +541,7 @@ final class ServerChecks {
         var messages = new Presentation.Discussion(threads);
         bytes = bean.getCurrentThreadAllocatedBytes();
         start = System.nanoTime();
-        panel.details(large, "<html><body>Overview</body></html>", messages,
+        panel.details(large, large, "<html><body>Overview</body></html>", messages,
             List.of(d.from() + ".." + d.to(), files.getFirst().path()));
         System.out.printf(Locale.ROOT, "Overview with 9,000 files, 80 threads, 1,000 commits: %.1f ms, %.3f MiB allocated on EDT%n",
             (System.nanoTime() - start) / 1e6, (bean.getCurrentThreadAllocatedBytes() - bytes) / 1048576.0);
@@ -501,7 +561,7 @@ final class ServerChecks {
         panel.queue.clearSelection();
         assert panel.files.getRowCount() == 0 && panel.commits.getDocument().getLength() == 0;
         panel.queue.setSelectedIndex(0);
-        panel.details(d, "<html><body>Next</body></html>", new Presentation.Discussion(d.threads()), null);
+        panel.details(d, d, "<html><body>Next</body></html>", new Presentation.Discussion(d.threads()), null);
         assert !panel.description.getText().contains("Next") && panel.files.selectedFile() == d.files().getFirst();
         panel.tabs.setSelectedIndex(0);
         assert panel.description.getText().contains("Next");
@@ -671,7 +731,7 @@ final class ServerChecks {
                 assert panel.queue.getModel().getSize() == 1;
                 panel.queue.setSelectedIndex(0);
                 assert !panel.approve.isEnabled();
-                panel.details(d, Presentation.markdown(d.pull().description), new Presentation.Discussion(d.threads()), null);
+                panel.details(d, d, Presentation.markdown(d.pull().description), new Presentation.Discussion(d.threads()), null);
                 assert panel.tabs.indexOfTab("My drafts (0)") >= 0
                     : "No local draft queue on a loaded review, tabs: " + panel.tabs.getTabCount();
                 int[] inserts = {0};
@@ -795,7 +855,7 @@ final class ServerChecks {
                 assert clicks.equals(List.of("diff17")) : clicks;
                 var closed = d.threads().getFirst();
                 closed.addProperty("threadResolved", true);
-                panel.details(d, Presentation.markdown(d.pull().description), new Presentation.Discussion(d.threads()), null);
+                panel.details(d, d, Presentation.markdown(d.pull().description), new Presentation.Discussion(d.threads()), null);
                 panel.conversation.fireHyperlinkUpdate(event);
                 assert clicks.size() == 1;
                 panel.resolved.doClick();
@@ -818,9 +878,9 @@ final class ServerChecks {
                 assert panel.selected == null && !panel.comment.isEnabled() && !panel.approve.isEnabled();
                 panel.search.setText("");
                 panel.queue.setSelectedValue(p, false);
-                panel.details(firstReview, "", new Presentation.Discussion(firstReview.threads()), null);
+                panel.details(firstReview, firstReview, "", new Presentation.Discussion(firstReview.threads()), null);
                 assert !panel.since.isEnabled() && panel.comparisonHint.getText().contains("No previous");
-                panel.details(caughtUp, "", new Presentation.Discussion(caughtUp.threads()), null);
+                panel.details(caughtUp, caughtUp, "", new Presentation.Discussion(caughtUp.threads()), null);
                 assert !panel.since.isEnabled() && panel.comparisonHint.getText().contains("No changes");
                 panel.filter.setSelectedItem("Drafts");
                 assert panel.queue.getModel().getSize() == 1 && panel.queue.getModel().getElementAt(0) == draft;
