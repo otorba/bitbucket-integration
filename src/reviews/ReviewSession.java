@@ -1,10 +1,8 @@
 package reviews;
 
-import com.google.gson.JsonObject;
 import com.intellij.icons.AllIcons;
 import com.intellij.ide.BrowserUtil;
 import com.intellij.ide.util.PropertiesComponent;
-import com.intellij.notification.*;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.*;
 import com.intellij.openapi.application.ApplicationManager;
@@ -21,18 +19,10 @@ import java.util.concurrent.*;
 import java.util.function.Consumer;
 import reviews.bitbucket.AccountToken;
 import reviews.bitbucket.Bitbucket;
-import reviews.discussion.Emoji;
-import reviews.discussion.EmojiPicker;
-import reviews.discussion.Markdown;
 import reviews.discussion.Reaction;
-import reviews.drafts.Drafts;
-import reviews.model.Change;
-import reviews.model.Details;
-import reviews.model.Pull;
 import reviews.queue.ActivityTimer;
 import reviews.queue.QueueCounts;
-import reviews.queue.QueueRow;
-import reviews.ui.Controls;
+import reviews.queue.ReviewAlerts;
 import static reviews.bitbucket.Bitbucket.*;
 import static reviews.bitbucket.BitbucketHttp.link;
 import static reviews.model.Pull.*;
@@ -40,47 +30,49 @@ import static reviews.ui.Controls.label;
 import static reviews.model.Json.*;
 import static reviews.ReviewsWindow.*;
 
-// One tool window's connection, selection, background work and review actions. Runs on the Swing thread.
+// One tool window's connection, queue refreshes, authored PRs and background work. Runs on the Swing thread.
 final class ReviewSession implements Disposable {
     final Project project;
     final ToolWindow window;
     private final PropertiesComponent prefs = PropertiesComponent.getInstance();
-    final ReviewPanel ui = new ReviewPanel(this::select, this::threadAction, this::changeComparison);
     private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
     private final ActivityTimer timer;
     private Future<?> checking;
     private int checkGeneration;
     private final QueueCounts counts;
-    private final Set<String> seen = new HashSet<>();
-    private String host = "", scope = "", account = "";
+    private final ReviewAlerts notifications;
+    final ReviewActions actions;
+    final OpenReview open;
+    final ReviewPanel ui;
+    String host = "";
+    String scope = "";
+    private String account = "";
     private String pendingAuthor;
     private long authorTime;
-    private Bitbucket api;
-    private boolean disposed, busy, alerts;
-    private String notice = "";
-    private int selection, fileRequest;
-    private ReviewDialog review;
-    Drafts drafts;
-    // Details, range and file loads replace one another. Writes and queue counts run independently.
-    private Future<?> loading;
+    Bitbucket api;
+    boolean busy;
+    private boolean disposed, alerts;
+    String notice = "";
 
     ReviewSession(Project project, ToolWindow window) {
         this.project = project;
         this.window = window;
-        counts = new QueueCounts(ui.queue, (pull, done) -> {
+        notifications = new ReviewAlerts(project);
+        open = new OpenReview(this);
+        ui = open.ui;
+        actions = new ReviewActions(this);
+        counts = new QueueCounts(ui.queue.list, (pull, done) -> {
             var client = api;
             return background(() -> client.countSinceReview(pull), done::accept, error -> done.accept(COUNT_UNAVAILABLE));
         });
         timer = new ActivityTimer(
-            () -> api != null && !disposed && review == null && !busy && checking == null &&
-                (loading == null || loading.isDone()),
+            () -> api != null && !disposed && !busy && checking == null && open.idle(),
             window::isVisible, () -> alerts, () -> refreshAssigned("", 0), this::checkActivity);
-        ui.addPropertyChangeListener("myPRs", event -> {
-            if (!ui.mine()) pendingAuthor = null;
+        ui.queue.addPropertyChangeListener("myPRs", event -> {
+            if (!ui.queue.mine()) pendingAuthor = null;
             else if (!account.isEmpty() && !authorUpdate()) refresh();
         });
-        ui.addPropertyChangeListener("loadTab", event -> loadAuthorTab((int) event.getNewValue()));
-        ui.addPropertyChangeListener("toggleReaction", event -> toggleReaction((Reaction) event.getNewValue()));
+        ui.addPropertyChangeListener("toggleReaction", event -> actions.toggleReaction((Reaction) event.getNewValue()));
         ui.addHierarchyListener(e -> {
             if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) visibleAuthorUpdate();
         });
@@ -111,132 +103,23 @@ final class ReviewSession implements Disposable {
                 }
                 @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.EDT; }
             }));
-        ui.pin.addActionListener(e -> {
-            var p = ui.queue.getSelectedValue();
+        ui.header.pin.addActionListener(e -> {
+            var p = ui.queue.list.getSelectedValue();
             p.pinned = !p.pinned;
             prefs.setValue(scope + "pin." + p.key, p.pinned);
-            ui.render(false);
+            ui.queue.render(false);
         });
-        ui.mark.addActionListener(e -> {
-            var p = ui.queue.getSelectedValue();
+        ui.header.mark.addActionListener(e -> {
+            var p = ui.queue.list.getSelectedValue();
             p.reviewed = !p.reviewed;
             prefs.setValue(scope + "seen." + p.key, p.reviewed ? p.snapshot() : null);
-            ui.mark.setText(p.reviewed ? "Return to queue" : "Mark reviewed");
-            ui.render(false);
+            ui.header.mark.setText(p.reviewed ? "Return to queue" : "Mark reviewed");
+            ui.queue.render(false);
             updateTitle();
         });
-        ui.open.addActionListener(e -> BrowserUtil.browse(host + link(ui.queue.getSelectedValue())));
-        ui.copy.addActionListener(e -> CopyPasteManager.getInstance()
-            .setContents(new StringSelection(host + link(ui.queue.getSelectedValue()))));
-        ui.approve.addActionListener(e -> vote(ui.approve.getText(), ui.selected.pull().approved ? "UNAPPROVED" : "APPROVED"));
-        ui.needs.addActionListener(e -> vote(ui.needs.getText(),
-            "NEEDS_WORK".equals(ui.selected.pull().status) ? "UNAPPROVED" : "NEEDS_WORK"));
-        ui.drafts.submit.addActionListener(e -> submitReview());
-        ui.drafts.add.addActionListener(e -> ui.comment.doClick());
-        ui.drafts.edit.addActionListener(e -> compose(null, null, 0, "", ui.drafts.list.getSelectedIndex()));
-        ui.drafts.discard.addActionListener(e -> {
-            if (busy) return;
-            int index = ui.drafts.list.getSelectedIndex();
-            var store = drafts;
-            if (JOptionPane.showConfirmDialog(ui, label("Discard local draft for " + ui.drafts.list.getSelectedValue().target() + "?"),
-                    "Discard draft", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION && store == drafts)
-                changeDrafts(() -> store.remove(index));
-        });
-        ui.comment.addActionListener(e -> compose(null, null, 0, ""));
-        ui.inline.addActionListener(e -> compose(null, ui.files.selectedFile(), 0, ""));
-        ui.preview.addActionListener(e -> view(ui.files.selectedFile(), true, null));
-        ui.files.addPropertyChangeListener("fileReviewed", e -> {
-            var d = ui.selected;
-            ui.files.save(prefs, progressKey(d.pull(), d != ui.full), d);
-        });
-        ui.diff.addActionListener(e -> view(ui.files.selectedFile(), false, null));
-    }
-
-    private String progressKey(Pull p, boolean range) {
-        return scope + (range ? "rangeFiles." : "files.") + p.key;
-    }
-
-    private void cancelLoad() {
-        if (loading != null) loading.cancel(true);
-        loading = null;
-    }
-
-    private void changeComparison() {
-        if (review != null) review.doCancelAction();
-        int ticket = ++selection;
-        var full = ui.full;
-        cancelLoad();
-        if (!ui.since.isSelected()) {
-            ui.comparison(full, prefs.getList(progressKey(full.pull(), false)));
-            ui.status.setText(notice);
-            return;
-        }
-        var client = api;
-        var cached = client.cachedRange(full);
-        if (cached != null) {
-            ui.comparison(cached, prefs.getList(progressKey(full.pull(), true)));
-            ui.status.setText(notice);
-            return;
-        }
-        loading = background(() -> client.sinceReview(full, count -> onUi(() -> {
-            if (ticket == selection) ui.loadingChanges(count);
-        })), result -> {
-            if (ticket != selection) return;
-            fileRequest++;
-            ui.comparison(result, prefs.getList(progressKey(full.pull(), true)));
-            ui.status.setText(notice);
-        }, error -> {
-            if (ticket != selection) return;
-            ui.comparison(full, prefs.getList(progressKey(full.pull(), false)));
-            ui.showError(error);
-        });
-    }
-
-    private void toggleReaction(Reaction reaction) {
-        if (busy) return;
-        var discussion = ui.discussion.model;
-        var pull = ui.selected.pull();
-        var client = api;
-        beginRequest();
-        ui.status.setText("Updating reaction…");
-        background(() -> client.toggle(pull, reaction), mine -> {
-            busy = false;
-            if (discussion != ui.discussion.model) return;
-            ui.discussion.reacted(reaction, mine);
-            ui.status.setText(notice);
-        }, error -> {
-            busy = false;
-            if (discussion != ui.discussion.model) return;
-            ui.showError(error);
-            refresh(ui.status.getText());
-        });
-    }
-
-    private void threadAction(String action, JsonObject thread) {
-        if ("reply".equals(action)) compose(thread, null, 0, "");
-        else if ("react".equals(action)) {
-            var current = ui.selected;
-            var p = current.pull();
-            var picker = new EmojiPicker(thread, p.me);
-            picker.choose(owner(), "Reactions to comment #" + str(thread, "id"));
-            if (picker.code == null || current != ui.selected) return;
-            String code = picker.code;
-            boolean remove = picker.remove;
-            String operation = (remove ? "Remove " : "Add ") + Emoji.glyph(code)
-                + (remove ? " from" : " to") + " comment #" + str(thread, "id");
-            if (confirm(operation, p) && current == ui.selected)
-                submit(() -> { api.react(p, thread, code, remove); return null; });
-        } else if ("resolve".equals(action)) {
-            var p = ui.selected.pull();
-            if (confirm("Resolve thread #" + str(thread, "id"), p))
-                submit(() -> { api.resolve(p, thread); return null; });
-        } else if ("diff".equals(action)) {
-            if (ui.since.isSelected() && ui.selected == ui.full) return;
-            var anchor = object(thread, "anchor");
-            var file = ui.fileForAnchor(anchor);
-            if (file == null) ui.status.setText("This thread refers to a file outside the current changes.");
-            else view(file, false, thread);
-        }
+        ui.header.open.addActionListener(e -> BrowserUtil.browse(host + link(ui.queue.list.getSelectedValue())));
+        ui.header.copy.addActionListener(e -> CopyPasteManager.getInstance()
+            .setContents(new StringSelection(host + link(ui.queue.list.getSelectedValue()))));
     }
 
     void start() {
@@ -247,7 +130,7 @@ final class ReviewSession implements Disposable {
 
     @Override public void dispose() {
         disposed = true;
-        if (review != null) review.doCancelAction();
+        open.closeDiff();
         timer.stop();
         counts.dispose();
         pool.shutdownNow();
@@ -286,16 +169,16 @@ final class ReviewSession implements Disposable {
             if (supplied != null) updateBadge(supplied.length != 0);
             account = notice = "";
             authorTime = 0;
-            ui.authored(Map.of(), false);
+            ui.queue.authored(Map.of(), false);
             window.setTitle("");
-            seen.clear();
+            notifications.clear();
             ui.display(List.of());
             busy = false;
             refreshAssigned("", 0);
         }, this::failed);
     }
 
-    private void beginRequest() {
+    void beginRequest() {
         busy = true;
         if (checking != null) {
             checkGeneration++;
@@ -310,13 +193,13 @@ final class ReviewSession implements Disposable {
             return;
         }
         var client = api;
-        var rows = ui.pulls();
-        int generation = checkGeneration, ticket = selection, request = fileRequest;
+        var rows = ui.queue.pulls();
+        int generation = checkGeneration, ticket = open.selection, request = open.fileRequest;
         checking = background(() -> client.inbox(rows), inbox -> {
             if (generation != checkGeneration) return;
             checking = null;
             timer.succeeded(false);
-            if (inbox == null || ticket != selection || request != fileRequest || review != null) return;
+            if (inbox == null || ticket != open.selection || request != open.fileRequest || open.diff != null) return;
             showInbox(inbox, notice, false);
         }, error -> {
             if (generation != checkGeneration) return;
@@ -325,12 +208,12 @@ final class ReviewSession implements Disposable {
         });
     }
 
-    private void refresh() { refresh(""); }
+    void refresh() { refresh(""); }
 
-    private void refresh(String warning) { refresh(warning, 0); }
+    void refresh(String warning) { refresh(warning, 0); }
 
-    private void refresh(String warning, int retryTicket) {
-        if (!ui.mine() || account.isEmpty()) {
+    void refresh(String warning, int retryTicket) {
+        if (!ui.queue.mine() || account.isEmpty()) {
             refreshAssigned(warning, retryTicket);
             return;
         }
@@ -340,7 +223,7 @@ final class ReviewSession implements Disposable {
         ui.status.setText("Refreshing my PRs…");
         background(() -> client.authored(null), result -> {
             busy = false;
-            if (retryTicket != 0 && retryTicket != selection) return;
+            if (retryTicket != 0 && retryTicket != open.selection) return;
             notice = warning;
             ui.status.setText(notice);
             showAuthorRows(result, retryTicket != 0);
@@ -354,21 +237,21 @@ final class ReviewSession implements Disposable {
         ui.status.setText("Refreshing assigned reviews…");
         background(api::inbox, inbox -> {
             busy = false;
-            if (retryTicket != 0 && retryTicket != selection) return;
+            if (retryTicket != 0 && retryTicket != open.selection) return;
             timer.succeeded(true);
             showInbox(inbox, warning, retryTicket != 0);
         }, error -> {
             busy = false;
             timer.failed();
             if (retryTicket == 0) ui.showError(error);
-            else if (retryTicket == selection) ui.loadFailed(error, null);
+            else if (retryTicket == open.selection) ui.loadFailed(error, null);
         });
     }
 
     private void showInbox(Inbox inbox, String warning, boolean retry) {
         if (!account.equals(inbox.user())) {
             authorTime = 0;
-            ui.authored(Map.of(), false);
+            ui.queue.authored(Map.of(), false);
         }
         scope = PREFIX + host + "/" + inbox.user() + "/";
         account = inbox.user();
@@ -378,15 +261,10 @@ final class ReviewSession implements Disposable {
             String mark = scope + "seen." + p.key;
             p.reviewed = p.snapshot().equals(prefs.getValue(mark));
             if (!p.reviewed) prefs.unsetValue(mark);
-            if (alerts && !p.draft && !p.reviewed) {
-                if (QueueRow.urgent(p)) notifyOnce(p, "Due for review", p.due.toString());
-                if (p.newCommits || old != null && !old.head.equals(p.head)) notifyOnce(p, "New commits", p.head);
-                if (old != null && p.comments > old.comments) notifyActivity(p, "New comments");
-                if (p.lastCandidate && "Build passed".equals(p.build)) notifyOnce(p, "Last reviewer", p.head);
-            }
+            if (alerts) notifications.check(scope, p, old);
         });
         updateTitle();
-        if (ui.mine() && ui.isShowing()) {
+        if (ui.queue.mine() && ui.isShowing()) {
             ui.status.setText(notice);
             if (!authorUpdate() && authorTime == 0) refresh();
         }
@@ -394,12 +272,12 @@ final class ReviewSession implements Disposable {
 
     void openAuthor(String key) {
         pendingAuthor = key;
-        if (!ui.mine()) ui.queues.setSelectedIndex(1);
+        if (!ui.queue.mine()) ui.queue.setSelectedIndex(1);
         else if (!account.isEmpty() && !authorUpdate()) refresh();
     }
 
     void visibleAuthorUpdate() {
-        if (ui.isShowing() && ui.mine() && !disposed) authorUpdate();
+        if (ui.isShowing() && ui.queue.mine() && !disposed) authorUpdate();
     }
 
     private boolean authorUpdate() {
@@ -412,7 +290,7 @@ final class ReviewSession implements Disposable {
     private void showAuthorRows(AuthorCheck check, boolean retry) {
         if (check.started() > authorTime || retry) {
             authorTime = check.started();
-            ui.authored(check.rows(), retry);
+            ui.queue.authored(check.rows(), retry);
         }
         if (pendingAuthor != null) {
             String key = pendingAuthor;
@@ -421,7 +299,7 @@ final class ReviewSession implements Disposable {
         }
     }
 
-    private void readAuthor() {
+    void readAuthor() {
         if (ui.full == null || !ui.full.pull().authored || !ui.discussion.conversation.isShowing()) return;
         var latest = badge.current(host, account);
         if (latest == null) return;
@@ -429,13 +307,13 @@ final class ReviewSession implements Disposable {
         var row = latest.rows().get(p.key);
         if (row != null && row.unreadComments && row.sameComparison(p) && p.observed >= row.observed) {
             badge.dismiss(p.key);
-            ui.queue.repaint();
+            ui.queue.list.repaint();
         }
     }
 
     private void updateTitle() {
         int pending = 0, overdue = 0;
-        for (var p : ui.pulls()) {
+        for (var p : ui.queue.pulls()) {
             if (p.pending()) {
                 pending++;
                 if (p.due != null && p.due.isBefore(java.time.LocalDate.now())) overdue++;
@@ -444,266 +322,7 @@ final class ReviewSession implements Disposable {
         window.setTitle(pending + " pending" + (overdue == 0 ? "" : "  ·  " + overdue + " overdue"));
     }
 
-    private void notifyOnce(Pull p, String event, String revision) {
-        if (seen.add(scope + event + p.key + "/" + revision)) notifyActivity(p, event);
-    }
-
-    private void notifyActivity(Pull p, String event) {
-        NotificationGroupManager.getInstance().getNotificationGroup("Bitbucket Reviews")
-            .createNotification(event, org.jsoup.nodes.Entities.escape(p.key + "   " + p.title),
-                NotificationType.INFORMATION).notify(project);
-    }
-
-    private void select(Pull p) {
-        drafts = null;
-        int ticket = ++selection;
-        if (review != null) review.doCancelAction();
-        cancelLoad();
-        if (p == null) {
-            ui.status.setText(notice);
-            return;
-        }
-        var client = api;
-        var cached = client.cached(p);
-        boolean fresh = cached != null && client.fresh(cached, p);
-        if (cached != null && (!p.authored || fresh)) {
-            display(cached);
-            if (fresh) return;
-        }
-        ui.status.setText((cached == null ? "Loading " : "Refreshing ") + p.key + "…");
-        int tab = ui.tabs.getSelectedIndex(), request = fileRequest;
-        boolean navigating = cached == null && EventQueue.getCurrentEvent() instanceof java.awt.event.KeyEvent;
-        loading = background(() -> {
-            if (navigating) Thread.sleep(80);
-            return client.overview(p, tab);
-        }, result -> {
-            if (selection == ticket && request == fileRequest) display(result);
-        }, error -> {
-            if (selection != ticket || request != fileRequest) return;
-            ui.loadFailed(error, busy ? null : () -> refresh("", ticket));
-        });
-    }
-
-    private void loadAuthorTab(int tab) {
-        if (review != null) review.doCancelAction();
-        cancelLoad();
-        var client = api;
-        var current = ui.full;
-        int request = ++fileRequest, ticket = selection;
-        ui.status.setText(tab == 1 ? "Loading changes…" : "Loading commits…");
-        loading = background(() -> client.authorTab(current, tab), result -> {
-            if (ticket != selection || request != fileRequest) return;
-            ui.status.setText(notice);
-            ui.authorTab(result);
-        }, error -> {
-            if (ticket != selection || request != fileRequest) return;
-            if (error instanceof ReviewChanged) ui.loadFailed(error, busy ? null : () -> refresh("", ticket));
-            else ui.showError(error);
-        });
-    }
-
-    private void display(Overview result) {
-        var p = result.data().pull();
-        drafts = new Drafts(prefs, scope, p);
-        var initial = ui.initial(api, result.data());
-        ui.status.setText(notice);
-        ui.details(result.data(), initial, result.html(), result.discussion(),
-            prefs.getList(progressKey(p, initial != result.data())));
-        ui.showDrafts(drafts);
-        readAuthor();
-    }
-
-    private void vote(String action, String status) {
-        var p = ui.selected.pull();
-        if (confirm(action, p)) submit(() -> { api.vote(p, status); return null; });
-    }
-
-    private Component owner() { return review == null ? ui : review.getContentPane(); }
-
-    private boolean confirm(String operation, Pull p) {
-        if (busy) { ui.status.setText("Wait for the current request to finish."); return false; }
-        return JOptionPane.showConfirmDialog(owner(), new Object[]{label(p.key + "   " + p.title),
-            label(p.source + " → " + p.target), label(p.head), label(operation + " as " + p.me + "?")},
-            "Confirm Bitbucket action", JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION;
-    }
-
-    private void changeDrafts(Runnable edit) {
-        try {
-            edit.run();
-            ui.showDrafts(drafts);
-            if (review != null) review.updateProgress();
-        } catch (IllegalStateException ex) {
-            JOptionPane.showMessageDialog(owner(), label(ex.getMessage()), "Drafts", JOptionPane.WARNING_MESSAGE);
-        }
-    }
-
-    private void compose(JsonObject parent, Change file, int line, String type) {
-        compose(parent, file, line, type, -1);
-    }
-
-    private void compose(JsonObject parent, Change file, int line, String type, int index) {
-        if (busy) { ui.status.setText("Wait for the current request to finish."); return; }
-        var p = ui.selected.pull();
-        var text = new JTextArea(8, 58);
-        text.setLineWrap(true);
-        text.setWrapStyleWord(true);
-        var task = new JCheckBox("Blocking task");
-        task.setVisible(!p.authored);
-        var existing = index < 0 ? null : ui.drafts.list.getSelectedValue();
-        if (existing != null) {
-            text.setText(existing.text());
-            task.setSelected(existing.task());
-        }
-        var number = new JSpinner(new SpinnerNumberModel(line, 0, Integer.MAX_VALUE, 1));
-        var side = new JComboBox<>(new String[]{"ADDED", "CONTEXT", "REMOVED"});
-        side.setSelectedItem(type.isBlank() && file != null ? switch (file.type()) {
-            case "DELETE" -> "REMOVED";
-            case "ADD" -> "ADDED";
-            default -> "CONTEXT";
-        } : type);
-        var form = new ArrayList<Object>();
-        form.add(label(p.key + "   " + p.title));
-        if (existing != null) {
-            form.add(label(existing.target()));
-            if (!drafts.warning(existing).isEmpty()) form.add(label(drafts.warning(existing)));
-        }
-        if (parent != null) form.add(label("Reply to thread #" + str(parent, "id")));
-        if (file != null) {
-            form.add(label(file.path() + (file.since().isEmpty() ? "" : "   ·   " + range(file.since(), file.until()))));
-            form.add("Line number (0 for a file comment)");
-            form.add(number);
-            form.add(side);
-        }
-        form.add(new JScrollPane(text));
-        var emoji = new JButton("Emoji…");
-        emoji.addActionListener(e -> {
-            var picker = new EmojiPicker();
-            picker.choose(text, "Insert emoji");
-            picker.insertInto(text);
-        });
-        var tools = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
-        tools.add(emoji);
-        tools.add(task);
-        form.add(tools);
-        if (existing == null) form.add(label("Drafts stay in Rider. Only Post now sends to " + host + " as " + p.me + "."));
-        Object[] choices = existing == null ? new Object[]{"Save draft", "Cancel", "Post now"}
-            : new Object[]{"Save changes", "Cancel"};
-        int previous = selection;
-        int choice = JOptionPane.showOptionDialog(owner(), form.toArray(), p.authored ? "Reply to discussion" : "Review comment", JOptionPane.DEFAULT_OPTION,
-            JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
-        if (choice < 0 || choice == 1 || text.getText().isBlank()) return;
-        String message = text.getText().strip(), kind = String.valueOf(side.getSelectedItem());
-        int at = (int) number.getValue();
-        boolean blocker = task.isSelected();
-        if (previous != selection || busy) { ui.status.setText("Review changed. Comment was not posted."); return; }
-        if (existing != null) changeDrafts(() -> drafts.edit(index, message, blocker));
-        else if (choice == 0) changeDrafts(() -> drafts.add(commentBody(message, blocker, parent, file, at, kind)));
-        else submit(() -> { api.comment(p, message, blocker, parent, file, at, kind); return null; });
-    }
-
-    private void submitReview() {
-        if (busy) return;
-        var store = drafts;
-        var p = ui.selected.pull();
-        int count = store.size();
-        var preview = new JTextArea(store.preview(), 14, 62);
-        preview.setLineWrap(true);
-        preview.setWrapStyleWord(true);
-        preview.setEditable(false);
-        preview.setCaretPosition(0);
-        var form = new Object[]{label(p.key + "   " + p.title), label(p.source + " → " + p.target), label(p.head),
-            new JScrollPane(preview), label("Posting as " + p.me + " on " + host),
-            "Comments post one at a time. Submission stops on the first failure. Your vote stays unchanged."};
-        var choices = new Object[]{"Post " + count + (count == 1 ? " comment" : " comments"), "Cancel"};
-        if (JOptionPane.showOptionDialog(owner(), form, "Submit review", JOptionPane.DEFAULT_OPTION,
-                JOptionPane.PLAIN_MESSAGE, null, choices, choices[1]) != 0 || busy || drafts != store) return;
-        beginRequest();
-        ui.drafts.submit.setEnabled(false);
-        ui.status.setText("Submitting comments…");
-        background(() -> { store.submit(api); return null; }, ignored -> {
-            busy = false;
-            if (drafts == store) ui.showDrafts(store);
-            refresh();
-        }, error -> {
-            busy = false;
-            if (drafts == store) ui.showDrafts(store);
-            ui.showError(error);
-            refresh("Submission stopped. " + store.size() + " drafts retained. " + ui.status.getText());
-        });
-    }
-
-    private void submit(Callable<Void> operation) {
-        if (busy) return;
-        beginRequest();
-        ui.status.setText("Sending review to Bitbucket…");
-        background(operation, ignored -> { busy = false; refresh(); }, error -> {
-            failed(error);
-            refresh(ui.status.getText());
-        });
-    }
-
-    void view(Change file, boolean preview, JsonObject thread) {
-        int ticket = selection, requestId = ++fileRequest;
-        var details = ui.selected;
-        var client = api;
-        record Content(FilePair pair, String html) {}
-        cancelLoad();
-        if (review != null && thread != null && review.file == file) {
-            review.jump(thread);
-            review.getWindow().toFront();
-            ui.status.setText(notice);
-            return;
-        }
-        ui.status.setText("Loading " + file.path() + "…");
-        if (review != null) review.loading(preview);
-        loading = background(() -> preview ? new Content(null, Markdown.markdown(client.preview(details, file)))
-                : new Content(client.file(details, file), ""), result -> {
-            if (ticket != selection || requestId != fileRequest) return;
-            ui.status.setText(notice);
-            if (preview) {
-                var pane = Controls.reader();
-                pane.setText(result.html);
-                pane.setCaretPosition(0);
-                var scroll = new JScrollPane(pane);
-                scroll.setPreferredSize(new Dimension(820, 560));
-                Object[] choices = details.pull().authored ? new Object[]{"Close", "Open diff"}
-                    : new Object[]{"Close", "Comment…", "Open diff"};
-                int choice = JOptionPane.showOptionDialog(ui, scroll, file.path(), JOptionPane.DEFAULT_OPTION,
-                    JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
-                if (ticket != selection || requestId != fileRequest) return;
-                if (choice == choices.length - 1) view(file, false, null);
-                else if (choice == 1) compose(null, file, 0, "");
-            } else {
-                if (review == null) {
-                    review = new ReviewDialog(this, details);
-                    review.display(file, result.pair, thread);
-                    review.show();
-                } else {
-                    review.display(file, result.pair, thread);
-                    review.getWindow().toFront();
-                }
-            }
-        }, error -> {
-            if (ticket == selection && requestId == fileRequest) {
-                ui.showError(error);
-                if (review != null) review.loadFailed(ui.status.getText());
-            }
-        });
-    }
-
-    void diffClosed(Details details) {
-        review = null;
-        cancelLoad();
-        fileRequest++;
-        if (details == ui.selected && !busy) ui.status.setText(notice);
-    }
-
-    void commentAt(ReviewDialog source, Change change, int line, String kind) {
-        if (review == source && source.details == ui.selected && source.file == change)
-            compose(null, change, line, kind);
-    }
-
-    private <T> Future<?> background(Callable<T> work, Consumer<T> done, Consumer<Exception> fail) {
+    <T> Future<?> background(Callable<T> work, Consumer<T> done, Consumer<Exception> fail) {
         return pool.submit(() -> {
             try {
                 T result = work.call();
@@ -716,13 +335,13 @@ final class ReviewSession implements Disposable {
         });
     }
 
-    private void onUi(Runnable update) {
+    void onUi(Runnable update) {
         ApplicationManager.getApplication().invokeLater(() -> {
             if (!disposed && !project.isDisposed()) update.run();
         });
     }
 
-    private void failed(Exception e) {
+    void failed(Exception e) {
         busy = false;
         ui.showError(e);
     }

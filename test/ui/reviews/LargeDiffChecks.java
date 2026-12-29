@@ -132,7 +132,7 @@ final class LargeDiffChecks {
 
         Overview(Details d) {
             panel.display(List.of(d.pull()));
-            panel.queue.setSelectedIndex(0);
+            panel.queue.list.setSelectedIndex(0);
             var threads = Collections.nCopies(80, d.threads().getFirst());
             counted = new CountedFiles(d.files());
             large = new Details(d.pull(), d.from(), d.to(), counted, threads,
@@ -319,7 +319,7 @@ final class LargeDiffChecks {
         var panel = changesTab(range);
 
         // Act
-        panel.queue.clearSelection();
+        panel.queue.list.clearSelection();
 
         // Assert
         assert panel.files.getRowCount() == 0 && panel.commits.getDocument().getLength() == 0;
@@ -328,8 +328,8 @@ final class LargeDiffChecks {
     private static void whenNewReviewOpensOnChanges_defersOverview(Details range, Details d) {
         // Arrange
         var panel = changesTab(range);
-        panel.queue.clearSelection();
-        panel.queue.setSelectedIndex(0);
+        panel.queue.list.clearSelection();
+        panel.queue.list.setSelectedIndex(0);
 
         // Act
         panel.details(d, d, "<html><body>Next</body></html>", new Discussion(d.threads()), null);
@@ -341,8 +341,8 @@ final class LargeDiffChecks {
     private static void whenReturningToOverview_rendersNewReview(Details range, Details d) {
         // Arrange
         var panel = changesTab(range);
-        panel.queue.clearSelection();
-        panel.queue.setSelectedIndex(0);
+        panel.queue.list.clearSelection();
+        panel.queue.list.setSelectedIndex(0);
         panel.details(d, d, "<html><body>Next</body></html>", new Discussion(d.threads()), null);
 
         // Act

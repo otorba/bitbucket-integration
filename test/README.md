@@ -17,12 +17,12 @@ Production classes live in feature packages under [src/reviews](../src/reviews).
 | Feature | Package | Start in | Suites |
 | --- | --- | --- | --- |
 | Connection, queue, deadlines | `bitbucket`, `model` | `BitbucketHttp`, `ServerSettings`, `Bitbucket`, `Pull`, `Deadline` | ServerAddress, Inbox, Deadlines |
-| Refresh, activity and author badge | `queue`, `reviews` | `ReviewSession`, `ActivityTimer`, `AuthorBadge` | Polling, AssignedActivity, AuthoredActivity, Badge, SelectionRefresh |
-| PR switching and file loading | `reviews`, `bitbucket` | `ReviewPanel`, `Bitbucket`, `ReadCache` | ReviewPanel, Switching, Retention, FileContent, AuthorTabs |
+| Refresh, activity and author badge | `queue`, `reviews` | `ReviewSession`, `ActivityTimer`, `ReviewAlerts`, `AuthorBadge` | Polling, AssignedActivity, AuthoredActivity, Badge, SelectionRefresh |
+| PR switching and file loading | `reviews`, `queue`, `bitbucket` | `QueuePanel`, `OpenReview`, `ReviewPanel`, `Bitbucket`, `ReadCache` | ReviewPanel, Switching, Retention, FileContent, AuthorTabs |
 | Changes since review | `bitbucket`, `queue` | `ReviewChanges`, `QueueCounts`, `QueueRow` | Comparison, VisibleCounts, QueueCounts |
 | Discussions and reactions | `discussion` | `Markdown`, `Discussion`, `Reaction`, `DiscussionView`, `EmojiPicker` | Markdown, Discussion, DiscussionJump, Emoji, Reactions |
 | Diff and progress | `diff`, `reviews` | `ReviewDialog`, `ReviewDiff`, `ChangedFiles`, `CommentNavigation` | Anchors, Navigation, ReviewProgress, LargeDiff |
-| Drafts and review actions | `drafts`, `bitbucket` | `Drafts`, `DraftPanel`, `Bitbucket` | Drafts, DraftPanel, BatchSubmission, ReviewActions, AuthorActions |
+| Drafts and review actions | `drafts`, `reviews`, `bitbucket` | `Drafts`, `DraftPanel`, `CommentForm`, `ReviewActions`, `Bitbucket` | Drafts, DraftPanel, BatchSubmission, ReviewActions, AuthorActions |
 
 ## Add a behavior
 

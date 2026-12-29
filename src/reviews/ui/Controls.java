@@ -1,6 +1,7 @@
 package reviews.ui;
 
 import com.intellij.ui.JBColor;
+import com.intellij.ui.components.JBScrollPane;
 import com.intellij.util.ui.JBUI;
 import javax.swing.*;
 import javax.swing.text.html.*;
@@ -35,6 +36,27 @@ public final class Controls {
         pane.setFont(UIManager.getFont("Label.font"));
         pane.setBorder(JBUI.Borders.empty(6, 12));
         pane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true);
+        return pane;
+    }
+
+    public static JPanel row(Component... items) {
+        var row = new JPanel(new FlowLayout(FlowLayout.LEADING, JBUI.scale(6), JBUI.scale(2)));
+        for (var item : items) row.add(item);
+        return row;
+    }
+
+    public static JPanel line(Component left, Component center, Component right) {
+        var panel = new JPanel(new BorderLayout(JBUI.scale(6), 0));
+        panel.setBorder(JBUI.Borders.empty(3, 9));
+        if (left != null) panel.add(left, BorderLayout.WEST);
+        panel.add(center);
+        panel.add(right, BorderLayout.EAST);
+        return panel;
+    }
+
+    public static JScrollPane scroll(Component component) {
+        var pane = new JBScrollPane(component);
+        pane.setBorder(null);
         return pane;
     }
 }

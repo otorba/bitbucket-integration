@@ -291,7 +291,7 @@ final class DiscussionJumpChecks {
     private static void reopen(AuthoredReview review) {
         var panel = review.panel;
         var original = review.overview;
-        panel.queue.clearSelection();
+        panel.queue.list.clearSelection();
         panel.openAuthor(review.pull.key);
         panel.details(original.data(), original.data(), original.html(), original.discussion(), null);
     }

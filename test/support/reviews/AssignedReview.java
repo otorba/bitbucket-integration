@@ -25,8 +25,8 @@ final class AssignedReview {
     }
 
     void open(Details d) {
-        panel.search.setText("repo#42");
-        panel.queue.setSelectedIndex(0);
+        panel.queue.search.setText("repo#42");
+        panel.queue.list.setSelectedIndex(0);
         panel.details(d, d, Markdown.markdown(d.pull().description), new Discussion(d.threads()), null);
     }
 

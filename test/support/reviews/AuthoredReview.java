@@ -37,7 +37,7 @@ final class AuthoredReview {
                 actions.add(action);
                 targets.add(thread);
             }, () -> {});
-            view.authored(Map.of(pull.key, pull), false);
+            view.queue.authored(Map.of(pull.key, pull), false);
             view.openAuthor(pull.key);
             view.addPropertyChangeListener("loadTab", e -> requests.add((Integer) e.getNewValue()));
             view.addPropertyChangeListener("toggleReaction", e -> toggles.add((Reaction) e.getNewValue()));

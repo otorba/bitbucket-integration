@@ -144,17 +144,17 @@ final class DiscussionChecks {
         resolve(panel, d);
         panel.discussion.resolved.doClick(0);
         panel.discussion.resolved.doClick(0);
-        panel.search.setText("");
+        panel.queue.search.setText("");
         review.loads.clear();
-        panel.queue.setValueIsAdjusting(true);
+        panel.queue.list.setValueIsAdjusting(true);
 
         // Act
-        panel.queue.setSelectedValue(review.pinned, false);
+        panel.queue.list.setSelectedValue(review.pinned, false);
 
         // Assert
-        assert panel.selected == null && !panel.approve.isEnabled() && !panel.preview.isEnabled()
-            : "Stale controls for " + panel.number.getText() + " after selecting #" + review.pinned.id;
-        assert panel.number.getText().equals("#75");
+        assert panel.selected == null && !panel.header.approve.isEnabled() && !panel.preview.isEnabled()
+            : "Stale controls for " + panel.header.number.getText() + " after selecting #" + review.pinned.id;
+        assert panel.header.number.getText().equals("#75");
         assert panel.drafts.preview.getText().isEmpty() && !panel.drafts.edit.isEnabled();
     }
 
@@ -168,10 +168,10 @@ final class DiscussionChecks {
         var event = link(panel.discussion.conversation, "diff/0");
         panel.discussion.conversation.fireHyperlinkUpdate(event);
         resolve(panel, d);
-        panel.search.setText("");
+        panel.queue.search.setText("");
         review.loads.clear();
-        panel.queue.setValueIsAdjusting(true);
-        panel.queue.setSelectedValue(review.pinned, false);
+        panel.queue.list.setValueIsAdjusting(true);
+        panel.queue.list.setSelectedValue(review.pinned, false);
 
         // Act
         reader.fireHyperlinkUpdate(replyEvent);
@@ -188,13 +188,13 @@ final class DiscussionChecks {
         resolve(panel, d);
         panel.discussion.resolved.doClick(0);
         panel.discussion.resolved.doClick(0);
-        panel.search.setText("");
+        panel.queue.search.setText("");
         review.loads.clear();
-        panel.queue.setValueIsAdjusting(true);
-        panel.queue.setSelectedValue(review.pinned, false);
+        panel.queue.list.setValueIsAdjusting(true);
+        panel.queue.list.setSelectedValue(review.pinned, false);
 
         // Act
-        panel.queue.setValueIsAdjusting(false);
+        panel.queue.list.setValueIsAdjusting(false);
 
         // Assert
         assert review.loads.equals(List.of(review.pinned));
@@ -208,16 +208,16 @@ final class DiscussionChecks {
         resolve(panel, d);
         panel.discussion.resolved.doClick(0);
         panel.discussion.resolved.doClick(0);
-        panel.search.setText("");
+        panel.queue.search.setText("");
         review.loads.clear();
-        panel.queue.setValueIsAdjusting(true);
-        panel.queue.setSelectedValue(review.pinned, false);
-        panel.queue.setValueIsAdjusting(false);
+        panel.queue.list.setValueIsAdjusting(true);
+        panel.queue.list.setSelectedValue(review.pinned, false);
+        panel.queue.list.setValueIsAdjusting(false);
 
         // Act
-        panel.search.setText("non-matching");
+        panel.queue.search.setText("non-matching");
 
         // Assert
-        assert panel.selected == null && !panel.comment.isEnabled() && !panel.approve.isEnabled();
+        assert panel.selected == null && !panel.header.comment.isEnabled() && !panel.header.approve.isEnabled();
     }
 }

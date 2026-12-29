@@ -43,7 +43,7 @@ final class SwitchingChecks {
             owner[0].details(review.data(), owner[0].initial(client, review.data()), review.html(), review.discussion(), null);
         }, (action, thread) -> {}, () -> {});
         panel.display(pulls);
-        panel.queue.setSelectedIndex(0);
+        panel.queue.list.setSelectedIndex(0);
         panel.tabs.setSelectedIndex(1);
         var file = panel.full.files().get(1);
         panel.files.select(file);
@@ -53,10 +53,10 @@ final class SwitchingChecks {
     }
 
     private static void roundTrip(ReviewPanel panel) {
-        panel.queue.setSelectedIndex(1);
+        panel.queue.list.setSelectedIndex(1);
         panel.tabs.setSelectedIndex(3);
         panel.discussion.resolved.setSelected(false);
-        panel.queue.setSelectedIndex(0);
+        panel.queue.list.setSelectedIndex(0);
     }
 
     private static void whenOpeningSameReviewConcurrently_sharesOnePreparedOverview() throws Exception {
@@ -227,12 +227,12 @@ final class SwitchingChecks {
                 // Act
                 for (int i = 0; i < 10; i++) {
                     long start = System.nanoTime();
-                    panel.queue.setSelectedIndex(1);
+                    panel.queue.list.setSelectedIndex(1);
                     long outbound = System.nanoTime() - start;
                     panel.tabs.setSelectedIndex(3);
                     panel.discussion.resolved.setSelected(false);
                     start = System.nanoTime();
-                    panel.queue.setSelectedIndex(0);
+                    panel.queue.list.setSelectedIndex(0);
                     long inbound = System.nanoTime() - start;
                     elapsed += outbound + inbound;
                     slowest = Math.max(slowest, Math.max(outbound, inbound));

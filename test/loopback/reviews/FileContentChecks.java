@@ -108,14 +108,14 @@ final class FileContentChecks {
     private static ReviewPanel leaveRange(Details d, Details range, Discussion discussion) {
         var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
         panel.display(List.of(d.pull()));
-        panel.queue.setSelectedIndex(0);
+        panel.queue.list.setSelectedIndex(0);
         panel.tabs.setSelectedIndex(1);
         panel.details(d, d, "", discussion, null);
         panel.files.select(d.files().getLast());
         panel.since.doClick(0);
         panel.comparison(range, null);
-        panel.queue.clearSelection();
-        panel.queue.setSelectedIndex(0);
+        panel.queue.list.clearSelection();
+        panel.queue.list.setSelectedIndex(0);
         return panel;
     }
 

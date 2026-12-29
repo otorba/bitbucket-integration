@@ -33,7 +33,7 @@ final class SelectionRefreshChecks {
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 var panel = owner[0] = new ReviewPanel(loads::add, (action, thread) -> {}, () -> {});
                 panel.display(queue);
-                panel.queue.setSelectedIndex(0);
+                panel.queue.list.setSelectedIndex(0);
             });
             panel = owner[0];
             old = loads.getLast();
@@ -138,7 +138,7 @@ final class SelectionRefreshChecks {
                 assert selection.refreshes.get() == 2 : "Repeated mismatch started a refresh loop";
                 javax.swing.SwingUtilities.invokeAndWait(() -> {
                     var panel = selection.panel;
-                    assert panel.full == null && !panel.approve.isEnabled();
+                    assert panel.full == null && !panel.header.approve.isEnabled();
                     if (retry) assert panel.status.getText().contains("changed");
                 });
             }
@@ -204,7 +204,7 @@ final class SelectionRefreshChecks {
 
             // Assert
             javax.swing.SwingUtilities.invokeAndWait(() -> {
-                assert selection.loads.getLast() == null && selection.panel.pulls().isEmpty();
+                assert selection.loads.getLast() == null && selection.panel.queue.pulls().isEmpty();
             });
             assert site.calls.subList(start, site.calls.size()).stream().allMatch(call -> call.startsWith("GET "));
         }

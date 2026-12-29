@@ -31,17 +31,17 @@ Each folder under `src/reviews` is one feature and one Java package. A package m
 | `ui` | Colors and plain controls shared by features. |
 | `discussion` | Markdown, emoji, reactions, the rendered `Discussion` and its views. |
 | `bitbucket` | HTTP, caching, comparisons, server profiles and the saved token. |
-| `drafts` | Saved drafts, batch submission and the drafts tab. |
-| `queue` | Row text, visible file counts, polling and the author badge. |
+| `drafts` | Saved drafts, batch submission, the comment form and the drafts tab. |
+| `queue` | The queue tabs and filters, row text, visible file counts, polling, alerts and the author badge. |
 | `diff` | File tree, inline threads and unresolved navigation. |
-| `reviews` | `ReviewsWindow`, `ReviewSession`, `ReviewPanel` and `ReviewDialog`, which connect the features. |
+| `reviews` | `ReviewsWindow`, `ReviewSession`, `OpenReview`, `ReviewActions`, `ReviewPanel`, `ReviewHeader` and `ReviewDialog`, which connect the features. |
 
 - `build.sh` compiles the packages in this order, so a reverse import fails the build. Add a new package to its `packages` list. When two features need the same code, move it to the earliest package that fits. When a feature needs something from the window, pass a callback.
 - Put new code in the package of its feature and keep members package-private until another package needs them. `reviews` should connect features, so move logic that belongs to one feature out of it.
 - `plugin.xml` names `ReviewsWindow` and `ReviewDiff` by their full class names. Update it when moving either, then run the smoke check.
-- `ReviewSession` owns the connection, refresh timer, background jobs and active review. Return UI updates through `onUi`. Invalidate late responses on selection changes, cancellation and disposal. Scope listeners to the owning panel or viewer.
+- `ReviewSession` owns the connection, refresh timer, queue updates and background jobs. `OpenReview` owns the selected review, its loads, diff window and drafts. `ReviewActions` confirms and sends votes, comments, reactions and draft changes. Return UI updates through `onUi`. Invalidate late responses on selection changes, cancellation and disposal. Scope listeners to the owning panel or viewer.
 - `Bitbucket` coordinates review reads, revision checks, writes and cache invalidation. `BitbucketHttp` owns transport, response limits and pagination. Follow the server’s `nextPageStart`. `ReviewChanges` validates both hashes on every changes page and shares comparison logic across queue counts and opened reviews. `Pull`, `Deadline` and `ServerSettings` handle reviewer state and configuration.
-- `ReviewPanel` owns selection and tab state. `DiscussionView` shares one sanitized `Discussion` between the tab and inline threads. `ReviewDialog` owns the modeless diff controls. `ReviewDiff` adds inlays and gutter actions to Rider's viewer. `ChangedFiles` and `CommentNavigation` own file progress and navigation. Compare the authenticated reviewer’s `lastReviewedCommit` with the source head. Keep full and range progress separate. Preserve old paths for renames and translate Rider’s zero-based lines to Bitbucket’s one-based anchors.
+- `QueuePanel` owns the queue rows, filters and selection. `ReviewPanel` owns the review tabs and restores their state. `ReviewHeader` owns the title, reviewers and Review menu. `DiscussionView` shares one sanitized `Discussion` between the tab and inline threads. `ReviewDialog` owns the modeless diff controls. `ReviewDiff` adds inlays and gutter actions to Rider's viewer. `ChangedFiles` and `CommentNavigation` own file progress and navigation. Compare the authenticated reviewer’s `lastReviewedCommit` with the source head. Keep full and range progress separate. Preserve old paths for renames and translate Rider’s zero-based lines to Bitbucket’s one-based anchors.
 - `Drafts` and `DraftPanel` keep plaintext drafts local to the server, account and PR. Preserve revision and anchor data. Revalidate each write. Batch posts are sequential. Stop on failure, retain unsent drafts and require manual reconciliation of uncertain delivery. Voting and thread resolution are independent actions.
 
 ## UI responsiveness, performance and memory

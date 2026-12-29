@@ -170,8 +170,8 @@ final class QueueCountsChecks {
         panel.comparison(since, null);
 
         // Assert
-        var card = (javax.swing.JComponent) panel.queue.getCellRenderer()
-            .getListCellRendererComponent(panel.queue, review.p, 0, false, false);
+        var card = (javax.swing.JComponent) panel.queue.list.getCellRenderer()
+            .getListCellRendererComponent(panel.queue.list, review.p, 0, false, false);
         assert card.getToolTipText().contains("1 file since review") : "Queue lost the comparison count: " + card.getToolTipText();
         assert QueueRow.flags(review.p).startsWith("1 file since review");
         assert QueueRow.flags(review.pinned).startsWith("Counting files");
@@ -220,7 +220,7 @@ final class QueueCountsChecks {
         panel.since.doClick(0);
         panel.comparison(since, null);
         panel.comparison(d, null);
-        panel.search.setText("");
+        panel.queue.search.setText("");
         panel.display(List.of(approved, review.pinned));
         return review;
     }
@@ -231,10 +231,10 @@ final class QueueCountsChecks {
         var panel = refreshed(d, since, approved).panel;
 
         // Act
-        panel.filter.setSelectedItem("New commits");
+        panel.queue.filter.setSelectedItem("New commits");
 
         // Assert
-        assert panel.queue.getModel().getSize() == 2 && panel.queue.getModel().getElementAt(1) == approved;
+        assert panel.queue.list.getModel().getSize() == 2 && panel.queue.list.getModel().getElementAt(1) == approved;
         assert QueueRow.flags(approved).startsWith("1 file since review") : "Refresh discarded a matching count";
     }
 
@@ -252,15 +252,15 @@ final class QueueCountsChecks {
             panel = review.panel;
             pinned = review.pinned;
             draft = review.draft;
-            panel.filter.setSelectedItem("New commits");
-            loader = new QueueCounts(panel.queue, (pull, done) -> {
+            panel.queue.filter.setSelectedItem("New commits");
+            loader = new QueueCounts(panel.queue.list, (pull, done) -> {
                 requests.add(pull);
                 callbacks.add(done);
                 var task = new java.util.concurrent.FutureTask<Void>(() -> null);
                 tasks.add(task);
                 return task;
             });
-            panel.queue.setListData(new Pull[]{first.pull(), caughtUp.pull(), approved, pinned, draft});
+            panel.queue.list.setListData(new Pull[]{first.pull(), caughtUp.pull(), approved, pinned, draft});
         }
 
         void countPinned() {

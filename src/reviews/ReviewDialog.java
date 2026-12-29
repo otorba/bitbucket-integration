@@ -43,7 +43,7 @@ final class ReviewDialog extends DialogWrapper {
         this.details = details;
         panel = DiffManager.getInstance().createRequestPanel(session.project, getDisposable(), getWindow());
         ui.ensureFiles();
-        comments = new CommentNavigation(ui.files, details.threads(), (target, thread) -> session.view(target, false, thread));
+        comments = new CommentNavigation(ui.files, details.threads(), (target, thread) -> session.open.view(target, false, thread));
         resolved.setSelected(ui.discussion.resolved.isSelected());
         resolved.addActionListener(e -> display(file, pair, currentThread));
         showDrafts.addActionListener(e -> {
@@ -54,7 +54,7 @@ final class ReviewDialog extends DialogWrapper {
         checked.addActionListener(e -> ui.files.setReviewed(file, checked.isSelected()));
         next.addActionListener(e -> {
             var target = ui.files.nextAfter(file);
-            if (target != null) session.view(target, false, null);
+            if (target != null) session.open.view(target, false, null);
         });
         ui.files.addPropertyChangeListener("fileReviewed", listener);
         init();
@@ -86,7 +86,7 @@ final class ReviewDialog extends DialogWrapper {
 
     @Override protected void dispose() {
         ui.files.removePropertyChangeListener("fileReviewed", listener);
-        session.diffClosed(details);
+        session.open.diffClosed(details);
         super.dispose();
     }
 
@@ -101,7 +101,7 @@ final class ReviewDialog extends DialogWrapper {
     }
 
     void updateProgress() {
-        showDrafts.setText("My drafts (" + session.drafts.size() + ")");
+        showDrafts.setText("My drafts (" + session.open.drafts.size() + ")");
         checked.setSelected(ui.files.reviewed(file));
         next.setEnabled(ui.files.hasNext(file));
         progress.setText(ui.files.progress());
@@ -139,7 +139,7 @@ final class ReviewDialog extends DialogWrapper {
         }
         scrollToAnchor = ReviewDiff.attach(request, file, ui.discussion.model, resolved.isSelected(),
             i -> ui.discussion.inlineThread(details, i), details.pull().authored ? null :
-                (at, kind) -> session.commentAt(this, change, at, kind));
+                (at, kind) -> session.open.commentAt(this, change, at, kind));
         panel.setRequest(request);
     }
 }

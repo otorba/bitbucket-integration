@@ -41,7 +41,7 @@ final class ReviewPanelChecks {
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             var panel = owner[0] = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
             panel.display(List.of(first.pull(), other));
-            panel.queue.setSelectedValue(first.pull(), false);
+            panel.queue.list.setSelectedValue(first.pull(), false);
             panel.setSize(1386, 340);
             panel.tabs.setSelectedIndex(3);
             panel.details(first, first, "", discussion, null);
@@ -52,13 +52,13 @@ final class ReviewPanelChecks {
             var panel = owner[0];
             var viewport = (javax.swing.JViewport) panel.commits.getParent();
             viewport.setViewPosition(new java.awt.Point(0, 180));
-            panel.queue.clearSelection();
-            panel.queue.setSelectedValue(first.pull(), false);
+            panel.queue.list.clearSelection();
+            panel.queue.list.setSelectedValue(first.pull(), false);
 
             // Act
             panel.details(first, first, "", discussion, null);
             // Switch before Swing handles the first review's queued scroll restoration.
-            panel.queue.setSelectedValue(other, false);
+            panel.queue.list.setSelectedValue(other, false);
             panel.tabs.setSelectedIndex(3);
             panel.details(second, second, "", discussion, null);
             layout(panel);
@@ -91,7 +91,7 @@ final class ReviewPanelChecks {
         var review = new AssignedReview();
 
         // Act
-        var model = review.panel.queue.getModel();
+        var model = review.panel.queue.list.getModel();
 
         // Assert
         assert model.getSize() == 2 && model.getElementAt(0) == review.pinned;
@@ -103,39 +103,39 @@ final class ReviewPanelChecks {
         var panel = review.panel;
 
         // Act
-        panel.search.setText("repo#42");
+        panel.queue.search.setText("repo#42");
 
         // Assert
-        assert panel.queue.getModel().getSize() == 1;
-        assert panel.queue.getModel().getElementAt(0) == review.p;
+        assert panel.queue.list.getModel().getSize() == 1;
+        assert panel.queue.list.getModel().getElementAt(0) == review.p;
     }
 
     private static void whenSelectedReviewIsLoading_disablesApproval() {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
-        panel.search.setText("repo#42");
+        panel.queue.search.setText("repo#42");
 
         // Act
-        panel.queue.setSelectedIndex(0);
+        panel.queue.list.setSelectedIndex(0);
 
         // Assert
-        assert !panel.approve.isEnabled();
+        assert !panel.header.approve.isEnabled();
     }
 
     private static void whenFilteringDrafts_showsOnlyDraftReviews() {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
-        panel.search.setText("repo#42");
-        panel.queue.setSelectedIndex(0);
-        panel.search.setText("");
+        panel.queue.search.setText("repo#42");
+        panel.queue.list.setSelectedIndex(0);
+        panel.queue.search.setText("");
 
         // Act
-        panel.filter.setSelectedItem("Drafts");
+        panel.queue.filter.setSelectedItem("Drafts");
 
         // Assert
-        assert panel.queue.getModel().getSize() == 1 && panel.queue.getModel().getElementAt(0) == review.draft;
+        assert panel.queue.list.getModel().getSize() == 1 && panel.queue.list.getModel().getElementAt(0) == review.draft;
     }
 
     private static void whenReviewOpens_showsIdentityApprovalAndActions(Details d) {
@@ -147,14 +147,14 @@ final class ReviewPanelChecks {
         review.open(d);
 
         // Assert
-        assert panel.title.getText().equals("Review plan") : panel.title.getText();
-        assert panel.count.getText().equals("1 of 3 assigned") : panel.count.getText();
-        assert panel.number.getText().equals("#42") && panel.people.getComponentCount() == 2;
-        assert panel.reviewers.getText().startsWith("1/2 approved");
-        assert ((javax.swing.JLabel) panel.people.getComponent(1)).getText().contains("Approved");
-        assert panel.actions.getComponent(0) == panel.comment && panel.actions.getComponent(1) == panel.needs
-            && panel.actions.getComponent(2) == panel.approve && panel.actions.getComponent(4) == panel.mark;
-        assert panel.actions.getComponent(6) == panel.copy && panel.actions.getComponent(7) == panel.open;
+        assert panel.header.title.getText().equals("Review plan") : panel.header.title.getText();
+        assert panel.queue.count.getText().equals("1 of 3 assigned") : panel.queue.count.getText();
+        assert panel.header.number.getText().equals("#42") && panel.header.people.getComponentCount() == 2;
+        assert panel.header.reviewers.getText().startsWith("1/2 approved");
+        assert ((javax.swing.JLabel) panel.header.people.getComponent(1)).getText().contains("Approved");
+        assert panel.header.actions.getComponent(0) == panel.header.comment && panel.header.actions.getComponent(1) == panel.header.needs
+            && panel.header.actions.getComponent(2) == panel.header.approve && panel.header.actions.getComponent(4) == panel.header.mark;
+        assert panel.header.actions.getComponent(6) == panel.header.copy && panel.header.actions.getComponent(7) == panel.header.open;
     }
 
     private static void whenOpeningChanges_selectsFirstFileAndEnablesPreview(Details d) {
@@ -168,7 +168,7 @@ final class ReviewPanelChecks {
 
         // Assert
         assert panel.files.selectedFile().equals(d.files().getFirst());
-        assert panel.approve.isEnabled() && panel.preview.isEnabled();
+        assert panel.header.approve.isEnabled() && panel.preview.isEnabled();
     }
 
     private static void whenOpeningDiscussionAfterChanges_showsLocationAndReply(Details d) {
@@ -197,7 +197,7 @@ final class ReviewPanelChecks {
         layout(panel);
 
         // Assert
-        assert panel.search.getWidth() > 90 : panel.search.getSize();
+        assert panel.queue.search.getWidth() > 90 : panel.queue.search.getSize();
         assert panel.tabs.getWidth() > 800 && panel.tabs.getHeight() >= 230 : panel.tabs.getSize();
     }
 
@@ -230,10 +230,10 @@ final class ReviewPanelChecks {
         layout(panel);
 
         // Act
-        panel.order.setSelectedIndex(1);
+        panel.queue.order.setSelectedIndex(1);
 
         // Assert
-        assert panel.selected == d && panel.review.isEnabled();
+        assert panel.selected == d && panel.header.review.isEnabled();
     }
 
     private static void whenSelectingFolder_disablesFileActions(Details d) {
@@ -286,7 +286,7 @@ final class ReviewPanelChecks {
         // Arrange
         var p = samplePull(REQUEST);
         var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
-        var queue = panel.queue;
+        var queue = panel.queue.list;
         queue.setSize(420, 270);
         var renderer = queue.getCellRenderer();
         int[] measured = {0};
@@ -313,7 +313,7 @@ final class ReviewPanelChecks {
         // Arrange
         var p = samplePull(REQUEST);
         var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
-        var queue = panel.queue;
+        var queue = panel.queue.list;
         queue.setSize(420, 270);
         panel.display(Collections.nCopies(500, p));
 

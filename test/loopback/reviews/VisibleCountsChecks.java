@@ -26,7 +26,7 @@ final class VisibleCountsChecks {
                     // Act
                     javax.swing.SwingUtilities.invokeAndWait(() -> {
                         var panel = owner[0] = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
-                        var loader = new QueueCounts(panel.queue, (pull, callback) -> pool.submit(() -> {
+                        var loader = new QueueCounts(panel.queue.list, (pull, callback) -> pool.submit(() -> {
                             int count = api.countSinceReview(pull);
                             javax.swing.SwingUtilities.invokeLater(() -> {
                                 callback.accept(count);
@@ -36,12 +36,12 @@ final class VisibleCountsChecks {
                         }));
                         // Mount the production queue alone. Rider's diff tree needs a running IDE application.
                         var list = new javax.swing.JPanel(new java.awt.BorderLayout());
-                        list.add(javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, panel.queue));
+                        list.add(javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, panel.queue.list));
                         list.setSize(440, 265);
                         list.addNotify();
                         cleanup.set(() -> { loader.dispose(); list.removeNotify(); });
                         panel.display(List.of(changed));
-                        panel.filter.setSelectedItem("New commits");
+                        panel.queue.filter.setSelectedItem("New commits");
                         layout(list);
                     });
                     boolean completed = done.await(5, java.util.concurrent.TimeUnit.SECONDS);
@@ -49,8 +49,8 @@ final class VisibleCountsChecks {
                     // Assert
                     javax.swing.SwingUtilities.invokeAndWait(() -> {
                         var panel = owner[0];
-                        assert panel.queue.isShowing() && panel.queue.getFirstVisibleIndex() == 0;
-                        assert panel.queue.getSelectedIndex() == -1;
+                        assert panel.queue.list.isShowing() && panel.queue.list.getFirstVisibleIndex() == 0;
+                        assert panel.queue.list.getSelectedIndex() == -1;
                     });
                     assert completed : "Visible queue never loaded a count";
                     assert QueueRow.flags(changed).startsWith("1 file since review");

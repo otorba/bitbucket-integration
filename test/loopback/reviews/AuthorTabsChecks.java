@@ -253,17 +253,17 @@ final class AuthorTabsChecks {
             replies.add(thread);
         }, () -> {});
         final javax.swing.JTabbedPane queues = (javax.swing.JTabbedPane) javax.swing.SwingUtilities.getAncestorOfClass(
-            javax.swing.JTabbedPane.class, panel.queue);
+            javax.swing.JTabbedPane.class, panel.queue.list);
 
         Queues() {
             panel.display(List.of(assigned));
         }
 
         void open(Pull p) {
-            panel.authored(Map.of(p.key, p), false);
-            panel.filter.setSelectedItem("All assigned");
-            panel.search.setText("73");
-            panel.versions.setSelectedIndex(1);
+            panel.queue.authored(Map.of(p.key, p), false);
+            panel.queue.filter.setSelectedItem("All assigned");
+            panel.queue.search.setText("73");
+            panel.queue.versions.setSelectedIndex(1);
             panel.openAuthor(p.key);
         }
 
@@ -274,7 +274,7 @@ final class AuthorTabsChecks {
         void returnToAssigned(Pull p, Bitbucket.Overview review) {
             open(p);
             display(review);
-            panel.search.setText("42");
+            panel.queue.search.setText("42");
             queues.setSelectedIndex(0);
         }
     }
@@ -289,10 +289,10 @@ final class AuthorTabsChecks {
                 var assigned = q.assigned;
 
                 // Act
-                panel.authored(Map.of(p.key, p), false);
+                panel.queue.authored(Map.of(p.key, p), false);
 
                 // Assert
-                assert panel.queue.getModel().getElementAt(0) == assigned;
+                assert panel.queue.list.getModel().getElementAt(0) == assigned;
             });
         }
     }
@@ -311,15 +311,15 @@ final class AuthorTabsChecks {
 
                 // Assert
                 var queues = (javax.swing.JTabbedPane) javax.swing.SwingUtilities.getAncestorOfClass(
-                    javax.swing.JTabbedPane.class, panel.queue);
+                    javax.swing.JTabbedPane.class, panel.queue.list);
                 assert queues != null && queues.indexOfTab("Assigned") == 0 && queues.indexOfTab("My PRs") == 1
                     : "My PRs is missing from the queue tabs";
-                assert queues.getSelectedIndex() == 1 && !panel.filter.isVisible() && !panel.order.isVisible();
-                for (int i = 0; i < panel.filter.getItemCount(); i++)
-                    assert !"My PRs".equals(panel.filter.getItemAt(i));
-                assert panel.search.getText().isEmpty() && panel.versions.getSelectedIndex() == 0;
-                assert panel.queue.getSelectedValue() == p && panel.count.getText().equals("1 of 1 authored");
-                assert panel.tabs.getSelectedIndex() == 2 && panel.pulls().equals(List.of(assigned));
+                assert queues.getSelectedIndex() == 1 && !panel.queue.filter.isVisible() && !panel.queue.order.isVisible();
+                for (int i = 0; i < panel.queue.filter.getItemCount(); i++)
+                    assert !"My PRs".equals(panel.queue.filter.getItemAt(i));
+                assert panel.queue.search.getText().isEmpty() && panel.queue.versions.getSelectedIndex() == 0;
+                assert panel.queue.list.getSelectedValue() == p && panel.queue.count.getText().equals("1 of 1 authored");
+                assert panel.tabs.getSelectedIndex() == 2 && panel.queue.pulls().equals(List.of(assigned));
             });
         }
     }
@@ -339,8 +339,8 @@ final class AuthorTabsChecks {
                 panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
 
                 // Assert
-                assert !panel.approve.isEnabled() && !panel.needs.isEnabled() && !panel.mark.isEnabled();
-                assert !panel.review.isVisible() && !panel.drafts.add.isVisible() && !panel.comment.isEnabled();
+                assert !panel.header.approve.isEnabled() && !panel.header.needs.isEnabled() && !panel.header.mark.isEnabled();
+                assert !panel.header.review.isVisible() && !panel.drafts.add.isVisible() && !panel.header.comment.isEnabled();
                 assert panel.discussion.conversation.getText().contains("plan.md:2") && panel.discussion.conversation.getText().contains("Yes");
             });
         }
@@ -388,7 +388,7 @@ final class AuthorTabsChecks {
                 panel.display(List.of(assigned));
 
                 // Act
-                panel.authored(Map.of(p.key, p), false);
+                panel.queue.authored(Map.of(p.key, p), false);
 
                 // Assert
                 assert loads.isEmpty() && panel.full == review.data();
@@ -409,15 +409,15 @@ final class AuthorTabsChecks {
                 q.display(review);
                 var queues = q.queues;
                 var assigned = q.assigned;
-                panel.search.setText("42");
+                panel.queue.search.setText("42");
 
                 // Act
                 queues.setSelectedIndex(0);
 
                 // Assert
-                assert panel.filter.isVisible() && panel.order.isVisible() && "All assigned".equals(panel.filter.getSelectedItem());
-                assert panel.search.getText().equals("73") && panel.versions.getSelectedIndex() == 1;
-                assert panel.queue.getModel().getElementAt(0) == assigned && panel.full == null;
+                assert panel.queue.filter.isVisible() && panel.queue.order.isVisible() && "All assigned".equals(panel.queue.filter.getSelectedItem());
+                assert panel.queue.search.getText().equals("73") && panel.queue.versions.getSelectedIndex() == 1;
+                assert panel.queue.list.getModel().getElementAt(0) == assigned && panel.full == null;
             });
         }
     }
@@ -435,7 +435,7 @@ final class AuthorTabsChecks {
                 q.display(review);
                 var reply = link(panel.discussion.conversation, "reply/0");
                 panel.discussion.conversation.fireHyperlinkUpdate(reply);
-                panel.search.setText("42");
+                panel.queue.search.setText("42");
                 q.queues.setSelectedIndex(0);
 
                 // Act
@@ -459,10 +459,10 @@ final class AuthorTabsChecks {
                 q.returnToAssigned(p, review);
 
                 // Act
-                panel.queue.setSelectedIndex(0);
+                panel.queue.list.setSelectedIndex(0);
 
                 // Assert
-                assert panel.review.isVisible() && panel.tabs.isEnabledAt(1) && panel.drafts.add.isVisible();
+                assert panel.header.review.isVisible() && panel.tabs.isEnabledAt(1) && panel.drafts.add.isVisible();
                 assert panel.inline.isVisible() && panel.since.isVisible();
             });
         }
@@ -478,14 +478,14 @@ final class AuthorTabsChecks {
                 var q = new Queues();
                 var panel = q.panel;
                 q.returnToAssigned(p, review);
-                panel.queue.setSelectedIndex(0);
-                panel.filter.setSelectedItem("Awaiting me");
+                panel.queue.list.setSelectedIndex(0);
+                panel.queue.filter.setSelectedItem("Awaiting me");
 
                 // Act
                 q.queues.setSelectedIndex(1);
 
                 // Assert
-                assert panel.search.getText().equals("42") && panel.queue.getModel().getElementAt(0) == p;
+                assert panel.queue.search.getText().equals("42") && panel.queue.list.getModel().getElementAt(0) == p;
             });
         }
     }

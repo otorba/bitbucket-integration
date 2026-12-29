@@ -166,7 +166,7 @@ final class AssignedActivityChecks {
                 var loads = new ArrayList<Pull>();
                 var panel = new ReviewPanel(loads::add, (action, thread) -> {}, () -> {});
                 panel.display(queue);
-                panel.queue.setSelectedValue(other, false);
+                panel.queue.list.setSelectedValue(other, false);
                 loads.clear();
 
                 // Act
@@ -191,7 +191,7 @@ final class AssignedActivityChecks {
                 var loads = new ArrayList<Pull>();
                 var panel = new ReviewPanel(loads::add, (action, thread) -> {}, () -> {});
                 panel.display(queue);
-                panel.queue.setSelectedValue(other, false);
+                panel.queue.list.setSelectedValue(other, false);
                 loads.clear();
                 panel.display(changed);
 
@@ -218,13 +218,13 @@ final class AssignedActivityChecks {
                 var loads = new ArrayList<Pull>();
                 var panel = new ReviewPanel(loads::add, (action, thread) -> {}, () -> {});
                 panel.display(queue);
-                panel.queue.setSelectedValue(other, false);
+                panel.queue.list.setSelectedValue(other, false);
                 loads.clear();
                 panel.display(changed);
                 panel.display(pushed);
-                panel.queue.setSelectedValue(changed.getLast(), false);
+                panel.queue.list.setSelectedValue(changed.getLast(), false);
                 panel.display(changed);
-                panel.queue.setSelectedValue(changed.getFirst(), false);
+                panel.queue.list.setSelectedValue(changed.getFirst(), false);
                 panel.details(updated.data(), updated.data(), updated.html(), updated.discussion(), null);
 
                 // Act
