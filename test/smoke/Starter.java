@@ -32,7 +32,7 @@ public final class Starter implements ApplicationStarter {
 
     private static void verify(ClassLoader loader) throws Exception {
         for (String name : List.of("reviews.ReviewDiff", "reviews.ReviewsWindow$Session$ReviewDialog", "reviews.ReviewsWindow$Session", "reviews.Bitbucket", "reviews.ReviewPanel", "reviews.QueueCounts",
-            "reviews.Presentation$Discussion", "reviews.AuthorBadge", "com.intellij.ui.BadgeIcon", "com.intellij.util.io.LimitedInputStream",
+            "reviews.Presentation$Discussion", "reviews.CommentNavigation", "reviews.AuthorBadge", "com.intellij.ui.BadgeIcon", "com.intellij.util.io.LimitedInputStream",
             "com.intellij.diff.DiffManager", "com.intellij.ide.passwordSafe.PasswordSafe", "com.google.gson.JsonObject")) {
             loader.loadClass(name).getDeclaredMethods();
         }

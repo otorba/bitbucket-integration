@@ -930,6 +930,72 @@ final class ServerChecks {
         assert queue.getPrototypeCellValue() == null : "Disconnected queue retained a PR";
     }
 
+    private static void commentNavigation(ChangedFiles tree, Bitbucket.Details d) {
+        var moved = d.files().getFirst();
+        var added = d.files().get(1);
+        var threads = new ArrayList<JsonObject>();
+        for (int i = 0; i < 10; i++) {
+            var file = switch (i) {
+                case 0, 3, 5, 6, 7, 8 -> added;
+                default -> moved;
+            };
+            int line = switch (i) { case 3 -> 0; case 5, 8 -> 2; default -> 10; };
+            var thread = Bitbucket.commentBody("Comment", false, null, file, line, file == added ? "ADDED" : "REMOVED");
+            thread.addProperty("id", i);
+            threads.add(thread);
+        }
+        threads.get(0).addProperty("threadResolved", true);
+        threads.get(1).addProperty("state", "RESOLVED");
+        threads.get(2).remove("anchor");
+        Pull.object(threads.get(4), "anchor").addProperty("orphaned", true);
+        Pull.object(threads.get(6), "anchor").addProperty("path", "elsewhere.md");
+        Pull.object(threads.get(9), "anchor").addProperty("path", moved.oldPath());
+        var stale = threads.get(3).deepCopy();
+        stale.addProperty("id", 10);
+        Pull.object(stale, "anchor").addProperty("diffType", "RANGE");
+        Pull.object(stale, "anchor").addProperty("fromHash", "previous");
+        Pull.object(stale, "anchor").addProperty("toHash", "other");
+        threads.add(stale);
+        var jumps = new ArrayList<Integer>();
+        var nav = new CommentNavigation(tree, threads, (file, thread) -> {
+            assert file == tree.fileForAnchor(Pull.object(thread, "anchor"));
+            jumps.add(Pull.number(thread, "id"));
+        });
+        nav.opened(added, null);
+        nav.next.doClick(0);
+        assert jumps.equals(List.of(3)) : "Next should open the file comment first, got " + jumps;
+        nav.next.doClick(0);
+        assert jumps.size() == 1 : "Repeated click restarted the pending file request";
+        nav.cancelled();
+        nav.next.doClick(0);
+        assert jumps.equals(List.of(3, 3)) : "A failed load should retry the same thread";
+        for (int id : new int[]{5, 8, 7, 9, 3}) {
+            var current = threads.get(jumps.getLast());
+            nav.opened(tree.fileForAnchor(Pull.object(current, "anchor")), current);
+            nav.next.doClick(0);
+            assert jumps.getLast() == id : jumps;
+        }
+        for (int id : new int[]{9, 7, 8, 5, 3}) {
+            var current = threads.get(jumps.getLast());
+            nav.opened(tree.fileForAnchor(Pull.object(current, "anchor")), current);
+            nav.previous.doClick(0);
+            assert jumps.getLast() == id : jumps;
+        }
+        nav.opened(added, threads.get(0));
+        nav.previous.doClick(0);
+        assert jumps.getLast() == 8 : jumps;
+        var empty = new CommentNavigation(tree, threads.subList(0, 3), (file, thread) -> { throw new AssertionError(); });
+        empty.opened(added, null);
+        assert !empty.next.isEnabled() && !empty.previous.isEnabled();
+        var single = new CommentNavigation(tree, List.of(threads.get(9)), (file, thread) -> {
+            assert file == moved && thread == threads.get(9);
+            jumps.add(9);
+        });
+        single.opened(added, null);
+        single.previous.doClick(0);
+        assert jumps.getLast() == 9;
+    }
+
     private static void largeComparison(ChangedFiles tree, Bitbucket.Details d) {
         var files = new ArrayList<Bitbucket.Change>();
         for (int i = 0; i < 9000; i++) {
@@ -997,6 +1063,31 @@ final class ServerChecks {
         System.out.printf(Locale.ROOT, "100 jumps to the last of 9,000 files: %.3f ms, %,d bytes allocated on EDT%n",
             (System.nanoTime() - start) / 1e6, bean.getCurrentThreadAllocatedBytes() - bytes);
         assert counted.reads == 0 : "Repeated jumps scanned " + counted.reads + " file entries";
+        class Anchors extends AbstractList<JsonObject> {
+            int reads;
+            public int size() { return 500; }
+            public JsonObject get(int i) {
+                reads++;
+                var thread = Bitbucket.commentBody("Check", false, null, files.get(i), 1, "ADDED");
+                thread.addProperty("id", i);
+                return thread;
+            }
+        }
+        var anchors = new Anchors();
+        var target = new JsonObject[1];
+        var nav = new CommentNavigation(panel.files, anchors, (file, thread) -> target[0] = thread);
+        nav.opened(files.getFirst(), null);
+        bytes = bean.getCurrentThreadAllocatedBytes();
+        start = System.nanoTime();
+        for (int i = 0; i < 100; i++) {
+            nav.next.doClick(0);
+            int id = Pull.number(target[0], "id");
+            assert id == i / 2 + (i % 2) * 300 : "Lost tree order at " + i;
+            nav.opened(files.get(id), target[0]);
+        }
+        System.out.printf(Locale.ROOT, "100 unresolved jumps across 9,000 files and 500 threads: %.2f ms, %,d bytes allocated on EDT%n",
+            (System.nanoTime() - start) / 1e6, bean.getCurrentThreadAllocatedBytes() - bytes);
+        assert counted.reads == 0 && anchors.reads == anchors.size() : "Rescanned files or threads";
         assert panel.files.reviewed(files.getFirst());
         panel.setSize(1386, 340);
         panel.tabs.setSelectedIndex(2);
@@ -1298,6 +1389,7 @@ final class ServerChecks {
                 queueLayout(p);
                 largeComparison(tree, d);
                 tree.display(d, null);
+                commentNavigation(tree, d);
                 var inline = (javax.swing.JScrollPane) panel.inlineThread(d, 0);
                 var reader = (javax.swing.JEditorPane) inline.getViewport().getView();
                 assert reader.getText().contains("Yes") && !reader.getText().contains("Show in diff");

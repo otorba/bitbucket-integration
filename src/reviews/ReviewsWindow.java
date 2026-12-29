@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import static reviews.Bitbucket.*;
 import static reviews.Pull.*;
 import static reviews.Presentation.*;
@@ -178,12 +179,12 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             });
             ui.comment.addActionListener(e -> compose(null, null, 0, ""));
             ui.inline.addActionListener(e -> compose(null, ui.files.selectedFile(), 0, ""));
-            ui.preview.addActionListener(e -> view(ui.files.selectedFile(), true, 0, false));
+            ui.preview.addActionListener(e -> view(ui.files.selectedFile(), true, null));
             ui.files.addPropertyChangeListener("fileReviewed", e -> {
                 var d = ui.selected;
                 ui.files.save(prefs, progressKey(d.pull(), d != ui.full), d);
             });
-            ui.diff.addActionListener(e -> view(ui.files.selectedFile(), false, 0, false));
+            ui.diff.addActionListener(e -> view(ui.files.selectedFile(), false, null));
         }
 
         private String progressKey(Pull p, boolean range) {
@@ -237,7 +238,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 var anchor = object(thread, "anchor");
                 var file = ui.fileForAnchor(anchor);
                 if (file == null) ui.status.setText("This thread refers to a file outside the current changes.");
-                else view(file, false, Math.max(1, number(anchor, "line")), ReviewDiff.side(file, anchor) == Side.LEFT);
+                else view(file, false, thread);
             }
         }
 
@@ -635,13 +636,23 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             });
         }
 
-        private void view(Change file, boolean preview, int line, boolean left) {
+        private void view(Change file, boolean preview, JsonObject thread) {
             int ticket = selection, requestId = ++fileRequest;
             var details = ui.selected;
             var client = api;
-            ui.status.setText("Loading " + file.path() + "…");
             record Content(FilePair pair, String html) {}
             cancelLoad();
+            if (review != null && thread != null && review.file == file) {
+                review.jump(thread);
+                review.getWindow().toFront();
+                ui.status.setText(notice);
+                return;
+            }
+            ui.status.setText("Loading " + file.path() + "…");
+            if (review != null) {
+                if (preview) review.comments.cancelled();
+                else review.progress.setText("Loading…");
+            }
             loading = background(() -> preview ? new Content(null, markdown(client.preview(details, file)))
                     : new Content(client.file(details, file), ""), result -> {
                 if (ticket != selection || requestId != fileRequest) return;
@@ -657,22 +668,25 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                     int choice = JOptionPane.showOptionDialog(ui, scroll, file.path(), JOptionPane.DEFAULT_OPTION,
                         JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
                     if (ticket != selection || requestId != fileRequest) return;
-                    if (choice == choices.length - 1) view(file, false, 0, false);
+                    if (choice == choices.length - 1) view(file, false, null);
                     else if (choice == 1) compose(null, file, 0, "");
                 } else {
                     if (review == null) {
                         review = new ReviewDialog(details);
-                        review.display(file, result.pair, line, left);
+                        review.display(file, result.pair, thread);
                         review.show();
                     } else {
-                        review.display(file, result.pair, line, left);
+                        review.display(file, result.pair, thread);
                         review.getWindow().toFront();
                     }
                 }
             }, error -> {
                 if (ticket == selection && requestId == fileRequest) {
                     ui.showError(error);
-                    if (review != null) review.progress.setText(ui.status.getText());
+                    if (review != null) {
+                        review.comments.cancelled();
+                        review.progress.setText(ui.status.getText());
+                    }
                 }
             });
         }
@@ -687,14 +701,19 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             private final JLabel progress = label("");
             private Change file;
             private FilePair pair;
+            private final CommentNavigation comments;
+            private JsonObject currentThread;
+            private Predicate<JsonObject> scrollToAnchor;
             private final java.beans.PropertyChangeListener listener = e -> updateProgress();
 
             ReviewDialog(Details details) {
                 super(project, false, IdeModalityType.MODELESS);
                 this.details = details;
                 panel = DiffManager.getInstance().createRequestPanel(project, getDisposable(), getWindow());
+                ui.ensureFiles();
+                comments = new CommentNavigation(ui.files, details.threads(), (target, thread) -> view(target, false, thread));
                 resolved.setSelected(ui.resolved.isSelected());
-                resolved.addActionListener(e -> display(file, pair, 0, false));
+                resolved.addActionListener(e -> display(file, pair, currentThread));
                 showDrafts.addActionListener(e -> {
                     doCancelAction();
                     ui.tabs.setSelectedComponent(ui.drafts);
@@ -703,10 +722,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 checked.addActionListener(e -> ui.files.setReviewed(file, checked.isSelected()));
                 next.addActionListener(e -> {
                     var target = ui.files.nextAfter(file);
-                    if (target != null) {
-                        progress.setText("Loading " + target.path() + "…");
-                        view(target, false, 0, false);
-                    }
+                    if (target != null) view(target, false, null);
                 });
                 ui.files.addPropertyChangeListener("fileReviewed", listener);
                 init();
@@ -720,6 +736,8 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 bar.add(Box.createHorizontalStrut(JBUI.scale(12)));
                 bar.add(resolved);
                 bar.add(showDrafts);
+                bar.add(Box.createHorizontalGlue());
+                bar.add(comments);
                 bar.add(Box.createHorizontalGlue());
                 bar.add(progress);
                 bar.add(Box.createHorizontalStrut(JBUI.scale(12)));
@@ -749,10 +767,21 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 progress.setText(ui.files.progress());
             }
 
-            private void display(Change change, FilePair contents, int line, boolean left) {
+            private void jump(JsonObject thread) {
+                if (!scrollToAnchor.test(object(thread, "anchor"))) {
+                    display(file, pair, thread);
+                    return;
+                }
+                currentThread = thread;
+                comments.opened(file, thread);
+                progress.setText(ui.files.progress());
+            }
+
+            private void display(Change change, FilePair contents, JsonObject thread) {
                 file = change;
                 pair = contents;
-                ui.ensureFiles();
+                currentThread = thread;
+                comments.opened(file, thread);
                 ui.files.select(file);
                 updateProgress();
                 var factory = DiffContentFactory.getInstance();
@@ -763,9 +792,12 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 setTitle(title);
                 var request = new SimpleDiffRequest(title, before, after,
                     file.oldPath() + "   " + details.from(), file.path() + "   " + details.to());
-                if (line > 0) request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE,
-                    Pair.create(left ? Side.LEFT : Side.RIGHT, line - 1));
-                ReviewDiff.attach(request, file, ui.discussion, resolved.isSelected(),
+                if (thread != null) {
+                    var anchor = object(thread, "anchor");
+                    request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE,
+                        Pair.create(ReviewDiff.side(file, anchor), ReviewDiff.editorLine(anchor)));
+                }
+                scrollToAnchor = ReviewDiff.attach(request, file, ui.discussion, resolved.isSelected(),
                     i -> ui.inlineThread(details, i), details.pull().authored ? null : (at, kind) -> {
                         if (review == this && details == ui.selected && file == change)
                             compose(null, change, at, kind);

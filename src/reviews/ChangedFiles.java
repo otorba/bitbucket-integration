@@ -144,8 +144,10 @@ final class ChangedFiles extends CheckboxTreeBase {
         return nextAfter(current) != null;
     }
 
+    int position(Change file) { return nodes.get(file.path()).position; }
+
     Change nextAfter(Change current) {
-        int position = current == null ? -1 : nodes.get(current.path()).position;
+        int position = current == null ? -1 : position(current);
         int next = reviewed.nextClearBit(position + 1);
         if (next >= order.length) next = reviewed.nextClearBit(0);
         return next < order.length && next != position ? order[next].file() : null;

@@ -21,6 +21,7 @@ import com.intellij.openapi.project.*;
 import com.intellij.openapi.util.*;
 import org.jetbrains.annotations.NotNull;
 import javax.swing.*;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.function.*;
 import static reviews.Bitbucket.*;
@@ -35,8 +36,10 @@ public final class ReviewDiff extends DiffExtension {
         if (install != null && viewer instanceof DiffViewerBase base) install.accept(base);
     }
 
-    static void attach(DiffRequest request, Change file, Presentation.Discussion discussion, boolean resolved,
-                       IntFunction<JComponent> render, BiConsumer<Integer, String> compose) {
+    static Predicate<JsonObject> attach(DiffRequest request, Change file, Presentation.Discussion discussion,
+                                       boolean resolved, IntFunction<JComponent> render, BiConsumer<Integer, String> compose) {
+        // Distinct threads can have identical anchors. Only retain inlays for the current rendering.
+        var inlays = new IdentityHashMap<JsonObject, Inlay<?>>(4);
         request.putUserData(DiffUserDataKeys.FORCE_READ_ONLY, true);
         if (compose != null) request.putUserData(DiffUserDataKeys.CONTEXT_ACTIONS, List.of(new DumbAwareAction("Comment on line…") {
             @Override public void actionPerformed(@NotNull AnActionEvent event) {
@@ -56,6 +59,7 @@ public final class ReviewDiff extends DiffExtension {
             @Override protected void onDispose() { clear(); }
 
             private void clear() {
+                inlays.clear();
                 if (decorations != null) Disposer.dispose(decorations);
                 decorations = null;
             }
@@ -71,7 +75,7 @@ public final class ReviewDiff extends DiffExtension {
                 } else return;
                 discussion.forFile(file, resolved, (anchor, i) -> {
                     Side side = side(file, anchor);
-                    int line = Math.max(0, number(anchor, "line") - 1);
+                    int line = editorLine(anchor);
                     EditorEx editor;
                     if (viewer instanceof SimpleDiffViewer split) editor = split.getEditor(side);
                     else {
@@ -85,11 +89,30 @@ public final class ReviewDiff extends DiffExtension {
                         EditorEmbeddedComponentManager.ResizePolicy.none(), null, true, false, true, true,
                         discussion.messages.length - i, doc.getLineEndOffset(line));
                     var inlay = EditorEmbeddedComponentManager.getInstance().addComponent(editor, render.apply(i), properties);
-                    if (inlay != null) Disposer.register(decorations, inlay);
+                    if (inlay != null) {
+                        inlays.put(anchor, inlay);
+                        Disposer.register(decorations, inlay);
+                    }
                 });
             }
         }));
+        return anchor -> {
+            var inlay = inlays.get(anchor);
+            if (inlay == null || !inlay.isValid()) return false;
+            var editor = inlay.getEditor();
+            editor.getCaretModel().moveToOffset(inlay.getOffset());
+            var scrolling = editor.getScrollingModel();
+            var bounds = inlay.getBounds();
+            if (bounds == null) scrolling.scrollToCaret(ScrollType.CENTER);
+            else {
+                int padding = Math.max(0, (scrolling.getVisibleArea().height - bounds.height) / 2);
+                scrolling.scrollVertically(Math.max(0, bounds.y - padding));
+            }
+            return true;
+        };
     }
+
+    static int editorLine(JsonObject anchor) { return Math.max(0, number(anchor, "line") - 1); }
 
     static Side side(Change file, JsonObject anchor) {
         return "FROM".equals(str(anchor, "fileType")) || "REMOVED".equals(str(anchor, "lineType")) ||
