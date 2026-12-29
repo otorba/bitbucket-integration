@@ -137,33 +137,38 @@ final class Bitbucket implements AutoCloseable {
 
     record Inbox(String user, List<Pull> pulls, boolean jiraFailed) {}
 
-    record AuthorCheck(long started, Map<String, Integer> counts, Map<String, String> incoming) {}
+    record AuthorCheck(String user, long started, Map<String, Pull> rows, Map<String, String> incoming) {}
 
     AuthorCheck authored(AuthorCheck previous) throws IOException, InterruptedException {
         if (account == null) account = who();
         long started = System.currentTimeMillis();
-        var counts = new HashMap<String, Integer>();
+        var rows = new LinkedHashMap<String, Pull>();
         var incoming = new LinkedHashMap<String, String>();
+        int[] unchanged = {0};
         pages(DASHBOARD + "AUTHOR", 100, page -> {
             for (var item : array(page, "values")) {
-                var pr = item.getAsJsonObject();
-                if (!"OPEN".equals(str(pr, "state")) || !isUser(object(object(pr, "author"), "user"), account)) continue;
-                var repo = object(object(pr, "toRef"), "repository");
-                String project = str(object(repo, "project"), "key"), slug = str(repo, "slug");
-                int id = number(pr, "id");
-                var path = link(project, slug, id);
-                int count = number(object(pr, "properties"), "commentCount");
-                counts.put(path, count);
-                if (previous != null && count > previous.counts.getOrDefault(path, 0))
-                    incoming.put(path, project + "/" + slug + "#" + id + "  " + str(pr, "title"));
+                var p = new Pull(item.getAsJsonObject(), account);
+                if (!p.authored) continue;
+                var old = previous == null ? null : previous.rows.get(p.key);
+                if (old != null && p.sameActivity(old) && p.title.equals(old.title) && p.target.equals(old.target)) {
+                    rows.put(p.key, old);
+                    unchanged[0]++;
+                } else {
+                    rows.put(p.key, p);
+                    if (previous != null && p.comments > (old == null ? 0 : old.comments))
+                        incoming.put(p.key, p.key + "  " + p.title);
+                }
             }
         });
+        if (previous != null && unchanged[0] == rows.size() && previous.rows.size() == rows.size())
+            return new AuthorCheck(account, started, previous.rows, Map.of());
         for (var it = incoming.keySet().iterator(); it.hasNext();) {
-            String path = it.next();
-            int added = counts.get(path) - previous.counts.getOrDefault(path, 0);
-            if (!newFeedback(path, previous.started, added)) it.remove();
+            String key = it.next();
+            var old = previous.rows.get(key);
+            var p = rows.get(key);
+            if (!newFeedback(link(p), previous.started, p.comments - (old == null ? 0 : old.comments))) it.remove();
         }
-        return new AuthorCheck(started, counts, incoming);
+        return new AuthorCheck(account, started, rows, incoming);
     }
 
     private boolean newFeedback(String path, long since, int added) throws IOException, InterruptedException {
@@ -299,19 +304,11 @@ final class Bitbucket implements AutoCloseable {
     }
 
     private static String repository(Pull p, boolean source) {
-        return repository(source ? p.sourceProject : p.project, source ? p.sourceRepo : p.repo);
-    }
-
-    private static String repository(String project, String repo) {
-        return "/projects/" + encode(project) + "/repos/" + encode(repo);
+        return "/projects/" + encode(source ? p.sourceProject : p.project) + "/repos/" + encode(source ? p.sourceRepo : p.repo);
     }
 
     static String link(Pull p) {
-        return link(p.project, p.repo, p.id);
-    }
-
-    private static String link(String project, String repo, int id) {
-        return repository(project, repo) + "/pull-requests/" + id;
+        return repository(p, false) + "/pull-requests/" + p.id;
     }
 
     static final class ReviewChanged extends IOException {

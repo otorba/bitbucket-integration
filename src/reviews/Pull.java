@@ -55,13 +55,16 @@ final class Pull {
         author = user(creator);
         boolean open = "OPEN".equals(str(data, "state"));
         authored = open && isUser(object(creator, "user"), me);
-        // The dashboard only needs the deadline. Fetch the full text and reviewers on selection.
+        // Only assigned reviews use deadlines and Jira. Keep full text and reviewers off the dashboard.
         String text = str(data, "description");
-        due = details ? null : Deadline.parse(text);
+        due = details || authored ? null : Deadline.parse(text);
         description = details ? text : "";
         draft = data.has("draft") && data.get("draft").getAsBoolean();
-        var match = ISSUE.matcher(source);
-        issue = match.find() ? match.group() : "";
+        if (authored) issue = "";
+        else {
+            var match = ISSUE.matcher(source);
+            issue = match.find() ? match.group() : "";
+        }
         var props = object(data, "properties");
         tasks = number(props, "openTaskCount");
         comments = number(props, "commentCount");
@@ -73,8 +76,7 @@ final class Pull {
         int yes = 0;
         for (var entry : people) {
             var reviewer = entry.getAsJsonObject();
-            var u = object(reviewer, "user");
-            if (!authored && isUser(u, me)) self = reviewer;
+            if (!authored && isUser(object(reviewer, "user"), me)) self = reviewer;
             if (approved(reviewer)) yes++;
         }
         approvals = yes;

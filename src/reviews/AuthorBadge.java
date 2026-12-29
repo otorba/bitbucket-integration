@@ -1,6 +1,5 @@
 package reviews;
 
-import com.intellij.ide.BrowserUtil;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.util.Disposer;
@@ -10,6 +9,7 @@ import com.intellij.ui.JBColor;
 import java.io.IOException;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.function.Consumer;
 import javax.swing.*;
 
 // One saved account and one author dashboard poll across projects, independent of lazy review panels.
@@ -19,10 +19,12 @@ final class AuthorBadge {
     private final LinkedHashMap<String, String> unread = new LinkedHashMap<>();
     private Thread worker;
     private String host = "";
+    private Bitbucket.AuthorCheck latest;
 
     private static final class Indicator {
         Icon original;
         JButton button;
+        Runnable changed;
 
         void update(ToolWindow window, int count) {
             if (count > 0 && original == null) {
@@ -49,22 +51,25 @@ final class AuthorBadge {
         });
     }
 
-    void bind(ToolWindow window, JButton button) {
+    Bitbucket.AuthorCheck current(String server, String user) {
+        return latest != null && host.equals(server) && latest.user().equals(user) ? latest : null;
+    }
+
+    void bind(ToolWindow window, JButton button, Consumer<String> open, Runnable changed) {
         var indicator = windows.get(window);
         indicator.button = button;
+        indicator.changed = changed;
         indicator.update(window, unread.size());
         button.addActionListener(e -> {
             var menu = new JPopupMenu();
             var owner = worker;
-            unread.forEach((path, title) -> {
+            unread.forEach((key, title) -> {
                 var item = new JMenuItem();
                 item.putClientProperty("html.disable", true);
                 item.setText(title);
-                item.setToolTipText("Open in Bitbucket: " + path);
+                item.setToolTipText("Open discussion in Rider");
                 item.addActionListener(event -> {
-                    if (owner != worker || !unread.containsKey(path)) return;
-                    BrowserUtil.browse(host + path);
-                    dismiss(path);
+                    if (owner == worker && unread.containsKey(key)) open.accept(key);
                 });
                 menu.add(item);
             });
@@ -81,6 +86,7 @@ final class AuthorBadge {
         if (worker != null) worker.interrupt();
         host = server;
         clear();
+        latest = null;
         worker = server.isBlank() ? null : Thread.ofVirtual().name("Bitbucket Reviews author check").start(() -> poll(server));
     }
 
@@ -121,19 +127,28 @@ final class AuthorBadge {
     }
 
     void apply(Bitbucket.AuthorCheck update) {
+        var old = latest;
+        latest = update;
+        if (old != null && old.rows() == update.rows() && update.incoming().isEmpty()) return;
         int before = unread.size();
-        unread.keySet().retainAll(update.counts().keySet());
+        unread.keySet().retainAll(update.rows().keySet());
         unread.putAll(update.incoming());
+        for (String key : unread.keySet()) update.rows().get(key).unreadComments = true;
         if (unread.size() != before) render();
+        for (var indicator : windows.values()) {
+            if (indicator.changed != null) indicator.changed.run();
+        }
     }
 
-    void dismiss(String path) {
-        unread.remove(path);
+    void dismiss(String key) {
+        if (unread.remove(key) == null) return;
+        latest.rows().get(key).unreadComments = false;
         render();
     }
 
     private void clear() {
         if (unread.isEmpty()) return;
+        for (String key : unread.keySet()) latest.rows().get(key).unreadComments = false;
         unread.clear();
         render();
     }

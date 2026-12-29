@@ -58,6 +58,7 @@ final class Presentation {
                 count == 1 ? "1 file since review" : count + " files since review");
         } else if (p.newCommits) flags.add("Counting files…");
         if (p.unreadComments) flags.add("New comments");
+        if (p.authored) flags.add(p.comments == 1 ? "1 comment" : p.comments + " comments");
         if (p.unreadCommits) flags.add("New commits");
         if (p.pinned) flags.add("Pinned");
         if (p.draft) flags.add("Draft");
@@ -121,15 +122,15 @@ final class Presentation {
     }
 
     // Only plugin controls create links. Markdown and metadata are untrusted.
-    static String threadHtml(JsonObject thread, int index, String message, boolean inline) {
+    static String threadHtml(JsonObject thread, int index, String message, boolean inline, boolean authored) {
         var html = new StringBuilder();
         String path = location(thread);
         if (!inline && !path.isBlank()) html.append("<p><code>").append(escape(path)).append("</code></p>");
         if (inline && !object(thread, "anchor").has("line")) html.append("<p><b>File discussion</b></p>");
         html.append(message).append("<p><a href='reply/").append(index).append("'>Reply</a>");
-        if (!inline && !path.isBlank()) html.append(" &nbsp; <a href='diff/").append(index).append("'>Show in diff</a>");
-        if (!settled(thread)) html.append(" &nbsp; <a href='resolve/").append(index).append("'>Resolve</a>");
-        else html.append(" &nbsp; Resolved");
+        if (!authored && !inline && !path.isBlank()) html.append(" &nbsp; <a href='diff/").append(index).append("'>Show in diff</a>");
+        if (settled(thread)) html.append(" &nbsp; Resolved");
+        else if (!authored) html.append(" &nbsp; <a href='resolve/").append(index).append("'>Resolve</a>");
         return html.append("</p>").toString();
     }
 

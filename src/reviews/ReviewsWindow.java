@@ -68,7 +68,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
     @Override public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow window) {
         var session = new Session(project, window);
         var comments = new JButton();
-        badge.bind(window, comments);
+        badge.bind(window, comments, session::openAuthor, session::visibleAuthorUpdate);
         session.ui.add(comments, BorderLayout.NORTH);
         var content = ContentFactory.getInstance().createContent(session.ui, "", false);
         content.setDisposer(session);
@@ -88,6 +88,8 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private final QueueCounts counts;
         private final Set<String> seen = new HashSet<>();
         private String host = "", scope = "", account = "";
+        private String pendingAuthor;
+        private long authorTime;
         private Bitbucket api;
         private boolean disposed, busy, alerts;
         private String notice = "";
@@ -107,7 +109,17 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             timer = new ActivityTimer(
                 () -> api != null && !disposed && review == null && !busy && checking == null &&
                     (loading == null || loading.isDone()),
-                window::isVisible, () -> alerts, this::refresh, this::checkActivity);
+                window::isVisible, () -> alerts, () -> refreshAssigned("", 0), this::checkActivity);
+            ui.addPropertyChangeListener("myPRs", event -> {
+                if (!ui.mine()) pendingAuthor = null;
+                else if (!account.isEmpty() && !authorUpdate()) refresh();
+            });
+            ui.addHierarchyListener(e -> {
+                if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) visibleAuthorUpdate();
+            });
+            ui.conversation.addHierarchyListener(e -> {
+                if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) readAuthor();
+            });
             alerts = prefs.getBoolean(PREFIX + "alerts", false);
             window.setTitleActions(List.of(new DumbAwareAction("Refresh reviews", null, AllIcons.Actions.Refresh) {
                 @Override public void actionPerformed(@NotNull AnActionEvent e) { refresh(); }
@@ -250,7 +262,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private void configure() {
             var url = new JTextField(host, 38);
             var password = new JPasswordField(38);
-            var form = new Object[]{label(account), "Bitbucket Data Center URL (https://…)", url, "Personal HTTP access token", password,
+            var form = new Object[]{label(account.isEmpty() ? "" : account + "   ·   " + host), "Bitbucket Data Center URL (https://…)", url, "Personal HTTP access token", password,
                 "Stored in Rider Password Safe for this server. Leave blank to use a saved token."};
             if (JOptionPane.showConfirmDialog(ui, form, "Bitbucket account", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
@@ -278,11 +290,13 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 prefs.setValue(PREFIX + "host", host);
                 if (supplied != null) updateBadge(supplied.length != 0);
                 account = notice = "";
+                authorTime = 0;
+                ui.authored(Map.of(), false);
                 window.setTitle("");
                 seen.clear();
                 ui.display(List.of());
                 busy = false;
-                refresh();
+                refreshAssigned("", 0);
             }, this::failed);
         }
 
@@ -321,6 +335,24 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private void refresh(String warning) { refresh(warning, 0); }
 
         private void refresh(String warning, int retryTicket) {
+            if (!ui.mine() || account.isEmpty()) {
+                refreshAssigned(warning, retryTicket);
+                return;
+            }
+            if (busy) return;
+            beginRequest();
+            var client = api;
+            ui.status.setText("Refreshing my PRs…");
+            background(() -> client.authored(null), result -> {
+                busy = false;
+                if (retryTicket != 0 && retryTicket != selection) return;
+                notice = warning;
+                ui.status.setText(notice);
+                showAuthorRows(result, retryTicket != 0);
+            }, this::failed);
+        }
+
+        private void refreshAssigned(String warning, int retryTicket) {
             if (busy) return;
             if (api == null) { configure(); return; }
             beginRequest();
@@ -339,8 +371,12 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         }
 
         private void showInbox(Inbox inbox, String warning, boolean retry) {
+            if (!account.equals(inbox.user())) {
+                authorTime = 0;
+                ui.authored(Map.of(), false);
+            }
             scope = PREFIX + host + "/" + inbox.user() + "/";
-            account = inbox.user() + "   ·   " + host;
+            account = inbox.user();
             notice = warning.isEmpty() ? (inbox.jiraFailed() ? "Jira unavailable" : "") : warning;
             ui.display(inbox.pulls(), retry, (p, old) -> {
                 p.pinned = prefs.getBoolean(scope + "pin." + p.key);
@@ -355,6 +391,51 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 }
             });
             updateTitle();
+            if (ui.mine() && ui.isShowing()) {
+                ui.status.setText(notice);
+                if (!authorUpdate() && authorTime == 0) refresh();
+            }
+        }
+
+        private void openAuthor(String key) {
+            pendingAuthor = key;
+            if (!ui.mine()) ui.filter.setSelectedItem(ReviewPanel.MINE);
+            else if (!account.isEmpty() && !authorUpdate()) refresh();
+        }
+
+        private void visibleAuthorUpdate() {
+            if (ui.isShowing() && ui.mine() && !disposed) authorUpdate();
+        }
+
+        private boolean authorUpdate() {
+            var latest = badge.current(host, account);
+            if (latest == null) return false;
+            if (!busy) showAuthorRows(latest, false);
+            return true;
+        }
+
+        private void showAuthorRows(AuthorCheck check, boolean retry) {
+            if (check.started() > authorTime || retry) {
+                authorTime = check.started();
+                ui.authored(check.rows(), retry);
+            }
+            if (pendingAuthor != null) {
+                String key = pendingAuthor;
+                pendingAuthor = null;
+                ui.openAuthor(key);
+            }
+        }
+
+        private void readAuthor() {
+            if (ui.full == null || !ui.full.pull().authored || !ui.conversation.isShowing()) return;
+            var latest = badge.current(host, account);
+            if (latest == null) return;
+            var p = ui.full.pull();
+            var row = latest.rows().get(p.key);
+            if (row != null && row.unreadComments && row.sameComparison(p) && p.observed >= row.observed) {
+                badge.dismiss(p.key);
+                ui.queue.repaint();
+            }
         }
 
         private void updateTitle() {
@@ -389,9 +470,10 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }
             var client = api;
             var cached = client.cached(p);
-            if (cached != null) {
+            boolean fresh = cached != null && client.fresh(cached, p);
+            if (cached != null && (!p.authored || fresh)) {
                 display(cached);
-                if (client.fresh(cached, p)) return;
+                if (fresh) return;
             }
             ui.status.setText((cached == null ? "Loading " : "Refreshing ") + p.key + "…");
             int tab = ui.tabs.getSelectedIndex(), request = fileRequest;
@@ -412,9 +494,10 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             drafts = new Drafts(prefs, scope, p);
             var initial = ui.initial(api, result.data());
             ui.details(result.data(), initial, result.html(), result.discussion(),
-                prefs.getList(progressKey(p, initial != result.data())));
+                p.authored ? null : prefs.getList(progressKey(p, initial != result.data())));
             ui.showDrafts(drafts);
             ui.status.setText(notice);
+            readAuthor();
         }
 
         private void vote(String action, String status) {
@@ -452,6 +535,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             text.setLineWrap(true);
             text.setWrapStyleWord(true);
             var task = new JCheckBox("Blocking task");
+            task.setVisible(!p.authored);
             var existing = index < 0 ? null : ui.drafts.list.getSelectedValue();
             if (existing != null) {
                 text.setText(existing.text());
@@ -483,7 +567,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             Object[] choices = existing == null ? new Object[]{"Save draft", "Cancel", "Post now"}
                 : new Object[]{"Save changes", "Cancel"};
             int previous = selection;
-            int choice = JOptionPane.showOptionDialog(owner(), form.toArray(), "Review comment", JOptionPane.DEFAULT_OPTION,
+            int choice = JOptionPane.showOptionDialog(owner(), form.toArray(), p.authored ? "Reply to discussion" : "Review comment", JOptionPane.DEFAULT_OPTION,
                 JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
             if (choice < 0 || choice == 1 || text.getText().isBlank()) return;
             String message = text.getText().strip(), kind = String.valueOf(side.getSelectedItem());

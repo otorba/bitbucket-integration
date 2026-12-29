@@ -107,23 +107,27 @@ public class Checks {
             });
         var badge = new AuthorBadge();
         badge.attach(window);
-        var counts = java.util.Map.of("one", 4, "two", 2);
-        var quiet = new Bitbucket.AuthorCheck(1, counts, java.util.Map.of());
+        var one = new Pull(com.google.gson.JsonParser.parseString(ServerChecks.MINE).getAsJsonObject(), "alice");
+        var two = new Pull(com.google.gson.JsonParser.parseString(ServerChecks.MINE.replace("42,", "43,")).getAsJsonObject(), "alice");
+        var rows = java.util.Map.of(one.key, one, two.key, two);
+        var quiet = new Bitbucket.AuthorCheck("alice", 1, rows, java.util.Map.of());
         badge.apply(quiet);
         assert icons.isEmpty();
-        badge.apply(new Bitbucket.AuthorCheck(2, counts, java.util.Map.of("one", "First", "two", "Second")));
+        badge.apply(new Bitbucket.AuthorCheck("alice", 2, rows, java.util.Map.of(one.key, "First", two.key, "Second")));
         assert icons.size() == 1 && icons.getFirst() instanceof com.intellij.ui.BadgeIcon
             : "No badge before opening the tool window";
         var button = new javax.swing.JButton();
-        badge.bind(window, button);
+        badge.bind(window, button, key -> {}, () -> {});
+        assert badge.current("", "alice").rows() == rows && badge.current("", "bob") == null;
+        assert badge.current("other", "alice") == null && one.unreadComments && two.unreadComments;
         assert button.isVisible() && button.getText().contains("2");
-        badge.dismiss("one");
+        badge.dismiss(one.key);
         badge.apply(quiet);
         assert icons.size() == 1 && button.getText().contains("1") : "Lost the second unread PR";
-        badge.apply(new Bitbucket.AuthorCheck(3, java.util.Map.of("one", 4), java.util.Map.of()));
+        badge.apply(new Bitbucket.AuthorCheck("alice", 3, java.util.Map.of(one.key, one), java.util.Map.of()));
         assert icons.size() == 2 && icons.getLast() == original && !button.isVisible();
         com.intellij.openapi.util.Disposer.dispose(lifetime);
-        badge.apply(new Bitbucket.AuthorCheck(4, counts, java.util.Map.of("one", "First")));
+        badge.apply(new Bitbucket.AuthorCheck("alice", 4, rows, java.util.Map.of(one.key, "First")));
         assert icons.size() == 2 : "Updated a closed window";
     }
 
@@ -155,9 +159,9 @@ public class Checks {
              "text":"**hello** [link](reply/7) <a href='resolve/8'>click</a>"}
             """).getAsJsonObject();
         var message = new Presentation.Discussion(java.util.List.of(comment)).messages[0];
-        var feed = Presentation.threadHtml(comment, 0, message, false);
+        var feed = Presentation.threadHtml(comment, 0, message, false, false);
         assert feed.contains("<strong>hello") && !feed.contains("<img") && feed.split("<a ").length == 4 : feed;
-        var inline = Presentation.threadHtml(comment, 0, message, true);
+        var inline = Presentation.threadHtml(comment, 0, message, true, false);
         assert !inline.contains("Show in diff") && inline.contains("File discussion");
         var anchors = new ArrayList<String>();
         BiConsumer<Integer, String> compose = (line, kind) -> anchors.add(kind + ":" + line);

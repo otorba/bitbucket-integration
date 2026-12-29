@@ -126,13 +126,16 @@ final class ServerChecks {
             """.formatted(end == rangeSize, end, values);
     }
 
-    private static final String MINE = REQUEST.replace("\"displayName\":\"Alex\"", "\"slug\":\"ALICE\"")
+    static final String MINE = REQUEST.replace("\"displayName\":\"Alex\"", "\"slug\":\"ALICE\"")
         .replace("\"name\":\"alice\",\"slug\":\"alice-slug\"", "\"name\":\"casey\",\"slug\":\"casey\"");
 
     private void authorDiscussion(String host) throws Exception {
         current = MINE;
         try (var client = new Bitbucket(host, "example")) {
-            var p = new Pull(JsonParser.parseString(MINE).getAsJsonObject(), "alice");
+            authored = MINE;
+            var mine = client.authored(null);
+            var p = mine.rows().get("DEMO/repo#42");
+            assert p.due == null && p.issue.isEmpty() : "Author polling parsed unused review metadata";
             int start = calls.size();
             var review = client.overview(p, 2);
             assert review.discussion().messages[0].contains("Question") && review.discussion().messages[0].contains("Yes");
@@ -140,6 +143,45 @@ final class ServerChecks {
                 : "Author discussion requested unrelated data " + calls.subList(start, calls.size());
             assert client.overview(p, 2) == review && calls.size() == start + 2;
             var parent = review.data().threads().getFirst();
+            var assigned = new Pull(JsonParser.parseString(REQUEST.replace("42,", "73,")).getAsJsonObject(), "alice");
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                var loads = new ArrayList<Pull>();
+                var replies = new ArrayList<JsonObject>();
+                var panel = new ReviewPanel(loads::add, (action, thread) -> {
+                    assert action.equals("reply");
+                    replies.add(thread);
+                }, () -> {});
+                panel.display(List.of(assigned));
+                panel.authored(mine.rows(), false);
+                assert panel.queue.getModel().getElementAt(0) == assigned;
+                panel.search.setText("unrelated");
+                panel.openAuthor(p.key);
+                assert "My PRs".equals(panel.filter.getSelectedItem()) : "No My PRs filter";
+                assert panel.queue.getSelectedValue() == p && panel.count.getText().equals("1 of 1 authored");
+                assert panel.tabs.getSelectedIndex() == 2 && panel.pulls().equals(List.of(assigned));
+                panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
+                assert !panel.approve.isEnabled() && !panel.needs.isEnabled() && !panel.mark.isEnabled();
+                assert !panel.review.isVisible() && !panel.drafts.add.isVisible() && !panel.comment.isEnabled();
+                assert !panel.tabs.isEnabledAt(1) && !panel.tabs.isEnabledAt(3);
+                assert panel.conversation.getText().contains("plan.md:2") && panel.conversation.getText().contains("Yes");
+                var doc = (HTMLDocument) panel.conversation.getDocument();
+                var link = doc.getIterator(HTML.Tag.A);
+                var reply = new HyperlinkEvent(panel.conversation, HyperlinkEvent.EventType.ACTIVATED, null,
+                    link.getAttributes().getAttribute(HTML.Attribute.HREF).toString(), doc.getCharacterElement(link.getStartOffset()));
+                panel.conversation.fireHyperlinkUpdate(reply);
+                link.next();
+                assert !link.isValid() && replies.equals(List.of(parent));
+                loads.clear();
+                panel.display(List.of(assigned));
+                panel.authored(mine.rows(), false);
+                assert loads.isEmpty() && panel.full == review.data();
+                panel.filter.setSelectedItem("Awaiting me");
+                assert panel.queue.getModel().getElementAt(0) == assigned && panel.full == null;
+                panel.conversation.fireHyperlinkUpdate(reply);
+                assert replies.size() == 1;
+                panel.queue.setSelectedIndex(0);
+                assert panel.review.isVisible() && panel.tabs.isEnabledAt(1) && panel.drafts.add.isVisible();
+            });
             try { client.vote(p, "APPROVED"); throw new AssertionError("Self vote"); }
             catch (IOException expected) {}
             try { client.resolve(p, parent); throw new AssertionError("Author resolved a thread"); }
@@ -164,6 +206,7 @@ final class ServerChecks {
             assert client.cached(p) == null;
         } finally {
             current = REQUEST;
+            authored = "";
             who = "alice";
             writes.clear();
         }
@@ -176,17 +219,23 @@ final class ServerChecks {
         try (var client = new Bitbucket(host, "example")) {
             var first = client.authored(null);
             assert first.incoming().isEmpty() : "Historical comments triggered a badge";
-            assert first.counts().size() == 2 && first.counts().containsKey(path)
-                : "Expected both authored PRs and no reviewer assignments: " + first.counts();
+            assert first.rows().size() == 2 && first.rows().containsKey("DEMO/repo#44")
+                : "Expected both authored PRs and no reviewer assignments: " + first.rows();
+            // Warm record equality and HTTP handling before measuring recurring allocations.
+            assert client.authored(first).rows() == first.rows();
             int start = calls.size();
             var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
             long allocated = bean.getCurrentThreadAllocatedBytes();
-            authored = authored.replace("head", "new-tip");
-            var quiet = client.authored(first);
-            System.out.printf(Locale.ROOT, "Quiet author check: %d reads, %.1f KiB allocated on client thread%n",
-                calls.size() - start, (bean.getCurrentThreadAllocatedBytes() - allocated) / 1024.0);
-            assert quiet.incoming().isEmpty() && calls.size() == start + 2;
+            var quiet = first;
+            for (int i = 0; i < 10; i++) quiet = client.authored(quiet);
+            long bytes = bean.getCurrentThreadAllocatedBytes() - allocated;
+            System.out.printf(Locale.ROOT, "Quiet author check: %d reads, %.1f KiB allocated on client thread per check%n",
+                (calls.size() - start) / 10, bytes / 10240.0);
+            assert quiet.rows() == first.rows() && quiet.incoming().isEmpty() && calls.size() == start + 20;
             assert calls.subList(start, calls.size()).stream().allMatch(c -> c.startsWith("GET ") && c.contains("role=AUTHOR"));
+            authored = authored.replace("head", "new-tip");
+            var pushed = client.authored(quiet);
+            assert pushed.incoming().isEmpty() && pushed.rows().get("DEMO/repo#44").head.equals("new-tip");
             authored = mine.replace("commentCount\":2", "commentCount\":3");
             String reply = """
                 {"isLastPage":true,"values":[{"action":"COMMENTED","commentAction":"ADDED",
@@ -195,16 +244,20 @@ final class ServerChecks {
                 """;
             activities = reply.formatted(quiet.started() + 1);
             var own = client.authored(quiet);
-            assert own.incoming().isEmpty() && own.counts().size() == 1 : "Own reply or closed PR triggered badge";
+            assert own.incoming().isEmpty() && own.rows().size() == 1 : "Own reply or closed PR triggered badge";
             authored = authored.replace("commentCount\":3", "commentCount\":4");
             activities = reply.formatted(own.started() + 1).replace("Alice", "bob");
             start = calls.size();
             var changed = client.authored(own);
-            assert changed.incoming().equals(Map.of(path, "DEMO/repo#44  Review plan")) : "Missed a reply on my PR";
+            assert changed.incoming().equals(Map.of("DEMO/repo#44", "DEMO/repo#44  Review plan")) : "Missed a reply on my PR";
             assert calls.size() == start + 3 && calls.getLast().contains(path + "/activities?");
-            assert client.authored(changed).incoming().isEmpty() : "Repeated the same comment";
+            var repeat = client.authored(changed);
+            assert repeat.incoming().isEmpty() : "Repeated the same comment";
+            assert repeat.rows() == changed.rows() : "Quiet poll replaced the dashboard";
+            var row = repeat.rows().get("DEMO/repo#44");
+            assert row.authored && row.description.isEmpty() && row.participants.isEmpty() && !row.pending();
             authored = mine.replace("OPEN", "MERGED");
-            assert client.authored(changed).counts().isEmpty();
+            assert client.authored(changed).rows().isEmpty();
         } finally {
             activities = THREAD;
             authored = "";
