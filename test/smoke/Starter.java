@@ -4,6 +4,9 @@ import com.intellij.openapi.application.*;
 import com.intellij.openapi.wm.ToolWindowEP;
 import com.intellij.ide.plugins.PluginManagerCore;
 import com.intellij.openapi.extensions.PluginId;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 public final class Starter implements ApplicationStarter {
@@ -31,9 +34,12 @@ public final class Starter implements ApplicationStarter {
     }
 
     private static void verify(ClassLoader loader) throws Exception {
-        for (String name : List.of("reviews.ReviewDiff", "reviews.ReviewsWindow$Session$ReviewDialog", "reviews.ReviewsWindow$Session", "reviews.Bitbucket", "reviews.ReviewPanel", "reviews.QueueCounts",
-            "reviews.Presentation$Discussion", "reviews.CommentNavigation", "reviews.EmojiPicker", "reviews.AuthorBadge",
-            "com.intellij.ui.BadgeIcon", "com.intellij.util.io.LimitedInputStream",
+        try (var names = new BufferedReader(new InputStreamReader(
+                Starter.class.getResourceAsStream("/review-classes.txt"), StandardCharsets.UTF_8))) {
+            for (String name; (name = names.readLine()) != null;)
+                loader.loadClass(name).getDeclaredMethods();
+        }
+        for (String name : List.of("com.intellij.ui.BadgeIcon", "com.intellij.util.io.LimitedInputStream",
             "com.intellij.diff.DiffManager", "com.intellij.ide.passwordSafe.PasswordSafe", "com.google.gson.JsonObject")) {
             loader.loadClass(name).getDeclaredMethods();
         }

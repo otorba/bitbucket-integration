@@ -9,6 +9,10 @@ unzip -q build/BitbucketReviews.zip -d "$work/plugins"
 mkdir -p "$work/probe" "$work/plugins/probe/lib" "$work/config"
 "$jdk/bin/javac" --release 21 -proc:none -cp "$sdk/lib/*:$work/plugins/BitbucketReviews/lib/*" -d "$work/probe" test/smoke/Starter.java
 cp -R test/smoke/META-INF "$work/probe/"
+# Discover the packaged classes, including nested classes, without coupling the probe to their names.
+unzip -Z1 "$work/plugins/BitbucketReviews/lib/bitbucket-reviews.jar" |
+  sed -n 's|^\(reviews/.*\)\.class$|\1|p' | tr / . > "$work/probe/review-classes.txt"
+test -s "$work/probe/review-classes.txt"
 (cd "$work/probe" && zip -qr "$work/plugins/probe/lib/probe.jar" .)
 python3 - "$sdk" "$work" <<'PY'
 import json, os, subprocess, sys

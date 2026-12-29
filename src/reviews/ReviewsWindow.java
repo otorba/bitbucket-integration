@@ -3,9 +3,6 @@ package reviews;
 import com.google.gson.JsonObject;
 import com.intellij.credentialStore.*;
 import com.intellij.icons.AllIcons;
-import com.intellij.diff.*;
-import com.intellij.diff.requests.SimpleDiffRequest;
-import com.intellij.diff.util.*;
 import com.intellij.ide.BrowserUtil;
 import com.intellij.ide.passwordSafe.PasswordSafe;
 import com.intellij.ide.util.PropertiesComponent;
@@ -13,12 +10,8 @@ import com.intellij.notification.*;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.*;
 import com.intellij.openapi.application.ApplicationManager;
-import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.*;
-import com.intellij.openapi.util.Pair;
-import com.intellij.openapi.ui.DialogWrapper;
-import com.intellij.util.ui.JBUI;
 import com.intellij.openapi.wm.*;
 import com.intellij.ui.content.ContentFactory;
 import org.jetbrains.annotations.NotNull;
@@ -29,7 +22,6 @@ import java.util.List;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 import reviews.ReviewChanges.Change;
 import static reviews.Bitbucket.*;
 import static reviews.BitbucketHttp.link;
@@ -38,7 +30,7 @@ import static reviews.Presentation.*;
 import static reviews.ReviewPanel.label;
 
 public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
-    private static final String PREFIX = "dev.otorba.bitbucket.reviews.";
+    static final String PREFIX = "dev.otorba.bitbucket.reviews.";
     private static final String BADGE = PREFIX + "authorBadge";
     private static final AuthorBadge badge = new AuthorBadge();
 
@@ -79,11 +71,11 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         session.start();
     }
 
-    private static final class Session implements Disposable {
-        private final Project project;
-        private final ToolWindow window;
+    static final class Session implements Disposable {
+        final Project project;
+        final ToolWindow window;
         private final PropertiesComponent prefs = PropertiesComponent.getInstance();
-        private final ReviewPanel ui = new ReviewPanel(this::select, this::threadAction, this::changeComparison);
+        final ReviewPanel ui = new ReviewPanel(this::select, this::threadAction, this::changeComparison);
         private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
         private final ActivityTimer timer;
         private Future<?> checking;
@@ -98,7 +90,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private String notice = "";
         private int selection, fileRequest;
         private ReviewDialog review;
-        private Drafts drafts;
+        Drafts drafts;
         // Details, range and file loads replace one another. Writes and queue counts run independently.
         private Future<?> loading;
 
@@ -680,7 +672,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             });
         }
 
-        private void view(Change file, boolean preview, JsonObject thread) {
+        void view(Change file, boolean preview, JsonObject thread) {
             int ticket = selection, requestId = ++fileRequest;
             var details = ui.selected;
             var client = api;
@@ -693,10 +685,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 return;
             }
             ui.status.setText("Loading " + file.path() + "…");
-            if (review != null) {
-                if (preview) review.comments.cancelled();
-                else review.progress.setText("Loading…");
-            }
+            if (review != null) review.loading(preview);
             loading = background(() -> preview ? new Content(null, markdown(client.preview(details, file)))
                     : new Content(client.file(details, file), ""), result -> {
                 if (ticket != selection || requestId != fileRequest) return;
@@ -716,7 +705,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                     else if (choice == 1) compose(null, file, 0, "");
                 } else {
                     if (review == null) {
-                        review = new ReviewDialog(details);
+                        review = new ReviewDialog(this, details);
                         review.display(file, result.pair, thread);
                         review.show();
                     } else {
@@ -727,128 +716,21 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }, error -> {
                 if (ticket == selection && requestId == fileRequest) {
                     ui.showError(error);
-                    if (review != null) {
-                        review.comments.cancelled();
-                        review.progress.setText(ui.status.getText());
-                    }
+                    if (review != null) review.loadFailed(ui.status.getText());
                 }
             });
         }
 
-        private final class ReviewDialog extends DialogWrapper {
-            private final Details details;
-            private final DiffRequestPanel panel;
-            private final JCheckBox checked = new JCheckBox("Reviewed locally");
-            private final JCheckBox resolved = new JCheckBox("Show resolved");
-            private final JButton showDrafts = new JButton();
-            private final JButton next = new JButton("Next unreviewed");
-            private final JLabel progress = label("");
-            private Change file;
-            private FilePair pair;
-            private final CommentNavigation comments;
-            private JsonObject currentThread;
-            private Predicate<JsonObject> scrollToAnchor;
-            private final java.beans.PropertyChangeListener listener = e -> updateProgress();
+        void diffClosed(Details details) {
+            review = null;
+            cancelLoad();
+            fileRequest++;
+            if (details == ui.selected && !busy) ui.status.setText(notice);
+        }
 
-            ReviewDialog(Details details) {
-                super(project, false, IdeModalityType.MODELESS);
-                this.details = details;
-                panel = DiffManager.getInstance().createRequestPanel(project, getDisposable(), getWindow());
-                ui.ensureFiles();
-                comments = new CommentNavigation(ui.files, details.threads(), (target, thread) -> view(target, false, thread));
-                resolved.setSelected(ui.discussion.resolved.isSelected());
-                resolved.addActionListener(e -> display(file, pair, currentThread));
-                showDrafts.addActionListener(e -> {
-                    doCancelAction();
-                    ui.tabs.setSelectedComponent(ui.drafts);
-                    window.activate(null);
-                });
-                checked.addActionListener(e -> ui.files.setReviewed(file, checked.isSelected()));
-                next.addActionListener(e -> {
-                    var target = ui.files.nextAfter(file);
-                    if (target != null) view(target, false, null);
-                });
-                ui.files.addPropertyChangeListener("fileReviewed", listener);
-                init();
-            }
-
-            @Override protected JComponent createCenterPanel() {
-                var body = new JPanel(new BorderLayout());
-                var bar = Box.createHorizontalBox();
-                bar.setBorder(JBUI.Borders.empty(4, 8));
-                bar.add(checked);
-                bar.add(Box.createHorizontalStrut(JBUI.scale(12)));
-                bar.add(resolved);
-                bar.add(showDrafts);
-                bar.add(Box.createHorizontalGlue());
-                bar.add(comments);
-                bar.add(Box.createHorizontalGlue());
-                bar.add(progress);
-                bar.add(Box.createHorizontalStrut(JBUI.scale(12)));
-                bar.add(next);
-                body.add(bar, BorderLayout.NORTH);
-                body.add(panel.getComponent());
-                comments.bindShortcuts(body, next);
-                body.setPreferredSize(JBUI.size(1150, 730));
-                return body;
-            }
-
-            @Override protected String getDimensionServiceKey() { return PREFIX + "diff"; }
-            @Override protected Action[] createActions() { return new Action[0]; }
-
-            @Override protected void dispose() {
-                ui.files.removePropertyChangeListener("fileReviewed", listener);
-                review = null;
-                cancelLoad();
-                fileRequest++;
-                if (details == ui.selected && !busy) ui.status.setText(notice);
-                super.dispose();
-            }
-
-            private void updateProgress() {
-                showDrafts.setText("My drafts (" + drafts.size() + ")");
-                checked.setSelected(ui.files.reviewed(file));
-                next.setEnabled(ui.files.hasNext(file));
-                progress.setText(ui.files.progress());
-            }
-
-            private void jump(JsonObject thread) {
-                if (!scrollToAnchor.test(object(thread, "anchor"))) {
-                    display(file, pair, thread);
-                    return;
-                }
-                currentThread = thread;
-                comments.opened(file, thread);
-                progress.setText(ui.files.progress());
-            }
-
-            private void display(Change change, FilePair contents, JsonObject thread) {
-                file = change;
-                pair = contents;
-                currentThread = thread;
-                comments.opened(file, thread);
-                ui.files.select(file);
-                updateProgress();
-                var factory = DiffContentFactory.getInstance();
-                var type = FileTypeManager.getInstance().getFileTypeByFileName(file.path());
-                var before = factory.create(project, contents.before(), type);
-                var after = factory.create(project, contents.after(), type);
-                String title = details.pull().key + (file.since().isEmpty() ? "" : "   ·   Since my last review") + "   " + file.path();
-                setTitle(title);
-                var request = new SimpleDiffRequest(title, before, after,
-                    file.oldPath() + "   " + details.from(), file.path() + "   " + details.to());
-                if (thread != null) {
-                    var anchor = object(thread, "anchor");
-                    request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE,
-                        Pair.create(ReviewDiff.side(file, anchor), ReviewDiff.editorLine(anchor)));
-                }
-                scrollToAnchor = ReviewDiff.attach(request, file, ui.discussion.model, resolved.isSelected(),
-                    i -> ui.discussion.inlineThread(details, i), details.pull().authored ? null : (at, kind) -> {
-                        if (review == this && details == ui.selected && file == change)
-                            compose(null, change, at, kind);
-                    });
-                panel.setRequest(request);
-            }
+        void commentAt(ReviewDialog source, Change change, int line, String kind) {
+            if (review == source && source.details == ui.selected && source.file == change)
+                compose(null, change, line, kind);
         }
 
         private <T> Future<?> background(Callable<T> work, Consumer<T> done, Consumer<Exception> fail) {
