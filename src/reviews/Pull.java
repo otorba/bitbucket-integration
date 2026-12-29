@@ -7,7 +7,8 @@ import java.util.regex.Pattern;
 
 final class Pull {
     private static final Pattern ISSUE = Pattern.compile("\\b[A-Z][A-Z0-9]+-\\d+\\b");
-    private final long created;
+    private final long created, updated;
+    final long observed = System.nanoTime();
     private final int comments, totalTasks;
     private final boolean assigned;
     record Revision(String me, String key, String sourceProject, String sourceRepo, String head, String base, String reviewed) {}
@@ -33,6 +34,7 @@ final class Pull {
         this.me = me;
         id = data.get("id").getAsInt();
         created = data.get("createdDate").getAsLong();
+        updated = data.get("updatedDate") instanceof JsonPrimitive date ? date.getAsLong() : 0;
         var from = object(data, "fromRef");
         var origin = object(from, "repository");
         sourceProject = str(object(origin, "project"), "key");
@@ -92,6 +94,17 @@ final class Pull {
 
     boolean sameComparison(Pull other) {
         return revision.equals(other.revision);
+    }
+
+    boolean sameIssue(Pull other) {
+        return other != null && issue.equals(other.issue) && target.equals(other.target);
+    }
+
+    boolean sameActivity(Pull other) {
+        return sameComparison(other) && updated == other.updated && comments == other.comments &&
+            tasks == other.tasks && totalTasks == other.totalTasks && draft == other.draft &&
+            status.equals(other.status) && approvals == other.approvals && reviewers == other.reviewers &&
+            lastCandidate == other.lastCandidate;
     }
 
     String snapshot() { return head + "/" + comments + "/" + totalTasks; }

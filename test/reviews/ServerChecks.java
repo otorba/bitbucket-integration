@@ -121,6 +121,47 @@ final class ServerChecks {
             """.formatted(end == rangeSize, end, values);
     }
 
+    private void activityChecks(String host) throws Exception {
+        String second = REQUEST.replace("42,", "43,");
+        dashboard = REQUEST + "," + second;
+        try (var client = new Bitbucket(host, "example")) {
+            var queue = client.inbox().pulls();
+            var first = queue.getFirst();
+            var other = queue.getLast();
+            var cached = client.overview(first, 1);
+            var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+            long allocated = bean.getCurrentThreadAllocatedBytes();
+            int start = calls.size();
+            var update = client.inbox(queue);
+            System.out.printf(Locale.ROOT, "Quiet two-page check: %d reads, %.1f KiB allocated on client thread%n",
+                calls.size() - start, (bean.getCurrentThreadAllocatedBytes() - allocated) / 1024.0);
+            assert calls.size() == start + 2 : "Quiet check fetched extra data: " + calls.subList(start, calls.size());
+            assert update == null && client.fresh(cached, first) : "Quiet check reset the review";
+            dashboard = second + "," + REQUEST;
+            assert client.inbox(queue) == null : "Row ordering is not new activity";
+            current = REQUEST.replace("commentCount\":2", "commentCount\":3");
+            dashboard = current + "," + second;
+            start = calls.size();
+            var changed = client.inbox(queue).pulls();
+            assert changed.getLast() == other : "Replaced an unrelated review";
+            assert changed.getFirst().priority.equals(first.priority) && changed.getFirst().build.equals(first.build);
+            assert calls.size() - start <= 3 : "Comment check reloaded builds or Jira";
+            start = calls.size();
+            var updated = client.overview(changed.getFirst(), 2);
+            assert updated != cached && updated.data().files() == cached.data().files();
+            assert calls.size() - start == 3 : "New comments must bypass the TTL and reuse commits and files";
+            assert client.inbox(changed) == null;
+            dashboard = current.replace("head", "new-tip") + "," + second;
+            var pushed = client.inbox(changed).pulls();
+            assert pushed.getFirst().head.equals("new-tip") && client.cached(pushed.getFirst()) == null;
+            assert pushed.getLast() == other;
+            dashboard = second;
+            assert client.inbox(pushed).pulls().equals(List.of(other));
+        } finally {
+            current = dashboard = REQUEST;
+        }
+    }
+
     private void changedDuringSelection(String host) throws Exception {
         try (var client = new Bitbucket(host, "example")) {
             var queue = client.inbox().pulls();
@@ -209,7 +250,7 @@ final class ServerChecks {
             javax.swing.SwingUtilities.invokeAndWait(() -> switchReviews(client, pulls));
             assert calls.size() - start == reads;
             assert again == first : "Repeated Markdown and discussion preparation";
-            assert client.cached(pulls.getFirst()) == first && client.fresh(first);
+            assert client.cached(pulls.getFirst()) == first && client.fresh(first, pulls.getFirst());
             for (var edit : List.of(REQUEST.replace("head", "new"), REQUEST.replace("target", "other"),
                     REQUEST.replace("old", "newReview"), REQUEST.replace("UNAPPROVED", "APPROVED"),
                     REQUEST.replace("fork", "otherFork"))) {
@@ -217,7 +258,7 @@ final class ServerChecks {
             }
             assert client.cached(new Pull(JsonParser.parseString(REQUEST).getAsJsonObject(), "bob")) == null;
             var refreshed = client.inbox().pulls().getFirst();
-            assert client.cached(refreshed) == first && !client.fresh(first);
+            assert client.cached(refreshed) == first && !client.fresh(first, refreshed);
             start = calls.size();
             var update = client.overview(refreshed, 0);
             assert calls.size() - start == 3 : "Refresh should only check the PR, discussion and build";
@@ -718,6 +759,7 @@ final class ServerChecks {
             mergedTarget(api, p);
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
+            activityChecks(host);
             changedDuringSelection(host);
             revisit(host);
             reuseFiles(host, d);

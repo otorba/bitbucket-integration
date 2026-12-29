@@ -323,7 +323,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             var cached = client.cached(p);
             if (cached != null) {
                 display(cached);
-                if (client.fresh(cached)) return;
+                if (client.fresh(cached, p)) return;
             }
             ui.status.setText((cached == null ? "Loading " : "Refreshing ") + p.key + "…");
             int tab = ui.tabs.getSelectedIndex(), request = fileRequest;

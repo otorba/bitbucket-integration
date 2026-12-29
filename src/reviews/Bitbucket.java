@@ -29,7 +29,7 @@ final class Bitbucket implements AutoCloseable {
     private String account;
     private final ReadCache<Revision, Overview> reviews = new ReadCache<>(10, 16L << 20, (key, value) -> value.bytes());
     private final ExecutorService reads = Executors.newFixedThreadPool(3, Thread.ofVirtual().factory());
-    private volatile long refreshed;
+    private ServerSettings settings;
 
     Bitbucket(String host, String token) {
         this.host = host;
@@ -137,25 +137,53 @@ final class Bitbucket implements AutoCloseable {
     record Inbox(String user, List<Pull> pulls, boolean jiraFailed) {}
 
     Inbox inbox() throws IOException, InterruptedException {
-        var settings = ServerSettings.load(host);
-        String me = who();
-        if (!me.equals(account)) {
-            clearCaches();
-            account = me;
+        return inbox(null);
+    }
+
+    Inbox inbox(List<Pull> previous) throws IOException, InterruptedException {
+        boolean full = previous == null;
+        if (full) {
+            var profile = ServerSettings.load(host);
+            String me = who();
+            if (!me.equals(account)) {
+                clearCaches();
+                account = me;
+            }
+            settings = profile;
+            bodies.limits(512, profile.fileCacheBytes);
+            reviews.limits(profile.cachedReviews, profile.reviewCacheBytes);
+            ranges.limits(128, profile.comparisonCacheBytes);
         }
-        bodies.limits(512, settings.fileCacheBytes);
-        reviews.limits(settings.cachedReviews, settings.reviewCacheBytes);
-        ranges.limits(128, settings.comparisonCacheBytes);
+        String me = account;
+        var prior = full ? Map.<String, Pull>of() : HashMap.<String, Pull>newHashMap(previous.size());
+        if (!full) for (var p : previous) prior.put(p.key, p);
         var pulls = new ArrayList<Pull>();
+        int[] unchanged = {0};
         var keys = new LinkedHashSet<String>();
         pages(API + "/dashboard/pull-requests?state=OPEN&role=REVIEWER", 100, page -> {
             for (var item : array(page, "values")) {
                 var p = new Pull(item.getAsJsonObject(), me);
                 if (!p.assigned()) continue;
+                var old = prior.get(p.key);
+                if (old != null && p.sameActivity(old)) {
+                    pulls.add(old);
+                    unchanged[0]++;
+                    continue;
+                }
                 pulls.add(p);
-                if (settings.jira && !p.issue.isEmpty()) keys.add(p.issue);
+                if (p.sameIssue(old)) {
+                    p.version = old.version;
+                    p.priority = old.priority;
+                    p.priorityRank = old.priorityRank;
+                    p.qa = old.qa;
+                } else if (settings.jira && !p.issue.isEmpty()) keys.add(p.issue);
             }
         });
+        if (!full) {
+            if (unchanged[0] == pulls.size() && previous.size() == pulls.size()) return null;
+            // Do not publish a changed assignment list for an unverified identity.
+            if (!me.equals(who())) return inbox();
+        }
         var issues = new HashMap<String, JsonObject>();
         boolean failed = false;
         var list = new ArrayList<>(keys);
@@ -176,8 +204,15 @@ final class Bitbucket implements AutoCloseable {
         // The build endpoint is keyed by commit alone. A later refresh must see changes to running builds.
         var builds = new HashMap<String, String>();
         for (var p : pulls) {
-            settings.apply(p, issues.get(p.issue));
+            var old = prior.get(p.key);
+            if (p == old) continue;
+            if (!p.sameIssue(old))
+                settings.apply(p, issues.get(p.issue));
             if (!p.lastCandidate) continue;
+            if (old != null && old.lastCandidate && old.head.equals(p.head)) {
+                p.build = old.build;
+                continue;
+            }
             String status = builds.get(p.head);
             if (status == null) {
                 status = build(p);
@@ -185,7 +220,6 @@ final class Bitbucket implements AutoCloseable {
             }
             p.build = status;
         }
-        refreshed = System.nanoTime();
         return new Inbox(me, pulls, failed);
     }
 
@@ -281,13 +315,13 @@ final class Bitbucket implements AutoCloseable {
         return p.draft == prior.draft && p.status.equals(prior.status) && p.sameComparison(prior) ? old : null;
     }
 
-    boolean fresh(Overview value) {
-        return value.loaded - refreshed >= 0 && System.nanoTime() - value.loaded < TimeUnit.SECONDS.toNanos(30);
+    boolean fresh(Overview value, Pull p) {
+        return value.loaded - p.observed >= 0 && System.nanoTime() - value.loaded < TimeUnit.SECONDS.toNanos(30);
     }
 
     Overview overview(Pull p, int tab) throws IOException, InterruptedException {
         var previous = reviews.peek(p.revision);
-        if (previous != null && previous == cached(p) && fresh(previous)) return previous;
+        if (previous != null && previous == cached(p) && fresh(previous, p)) return previous;
         return reviews.get(p.revision, previous, () -> {
             long started = System.nanoTime();
             var d = details(p, previous == null ? null : previous.data, tab);
