@@ -598,7 +598,7 @@ final class ReviewPanel extends JPanel {
                 var reaction = discussion.reactions.get(Integer.parseInt(e.getDescription(), 7, e.getDescription().length(), 10));
                 if (reaction.users().isEmpty()) return;
                 if (e.getEventType() == HyperlinkEvent.EventType.ENTERED)
-                    pane.setToolTipText(reaction.tooltip(selected.pull().me));
+                    pane.setToolTipText(EmojiPicker.tooltip(reaction.users(), selected.pull().me, null));
                 else firePropertyChange("toggleReaction", null, reaction);
                 return;
             }

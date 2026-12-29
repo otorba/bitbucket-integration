@@ -93,9 +93,34 @@ final class EmojiPicker extends JOptionPane {
         return -1;
     }
 
+    static String tooltip(JsonArray users, String me, String action) {
+        var text = new StringBuilder("<html>");
+        boolean mine = false;
+        for (var entry : users) {
+            var user = entry.getAsJsonObject();
+            String name = str(user, "displayName");
+            if (name.isBlank()) name = str(user, "name");
+            if (name.isBlank()) name = str(user, "slug");
+            text.append(org.jsoup.nodes.Entities.escape(name));
+            if (isUser(user, me)) {
+                text.append(" (you)");
+                mine = true;
+            }
+            text.append("<br>");
+        }
+        if (action == null) action = mine ? "Click to remove your reaction" : "Click to add your reaction";
+        return text.append(action).append("</html>").toString();
+    }
+
     private void addChoice(String name, String symbol, JsonArray users, String me) {
         boolean mine = users != null && myIndex(users, me) >= 0;
-        var button = new JToggleButton(users == null ? symbol : symbol + " " + users.size(), mine);
+        var button = users == null ? new JToggleButton(symbol) : new JToggleButton(symbol + " " + users.size(), mine) {
+            private String tip;
+            @Override public String getToolTipText(java.awt.event.MouseEvent e) {
+                if (tip == null) tip = tooltip(users, me, getToolTipText());
+                return tip;
+            }
+        };
         button.setPreferredSize(JBUI.size(72, 46));
         button.setFont(button.getFont().deriveFont(symbol.startsWith(":") ? 13f : 22f));
         button.setToolTipText((mine ? "Remove " : me != null ? "Add " : "Insert ") + ":" + name + ":");

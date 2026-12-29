@@ -130,24 +130,6 @@ final class Presentation {
         String html() {
             return users().isEmpty() ? "" : "<a href='toggle/" + index + "' id='reaction-" + index + "'>" + label() + "</a>";
         }
-
-        String tooltip(String me) {
-            var text = new StringBuilder("<html>");
-            boolean mine = false;
-            for (var entry : users()) {
-                var user = entry.getAsJsonObject();
-                String name = str(user, "displayName");
-                if (name.isBlank()) name = str(user, "name");
-                if (name.isBlank()) name = str(user, "slug");
-                text.append(escape(name));
-                if (isUser(user, me)) {
-                    text.append(" (you)");
-                    mine = true;
-                }
-                text.append("<br>");
-            }
-            return text.append(mine ? "Click to remove your reaction" : "Click to add your reaction").append("</html>").toString();
-        }
     }
 
     static final class Discussion {

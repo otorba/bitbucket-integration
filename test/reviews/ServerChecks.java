@@ -1464,6 +1464,9 @@ final class ServerChecks {
                     for (var item : reactions.grid.getComponents()) {
                         if (item instanceof javax.swing.AbstractButton b && code.equals(b.getAccessibleContext().getAccessibleName())) {
                             assert b.isSelected() == code.equals("thumbsup") : "Own reaction not highlighted";
+                            String tip = b.getToolTipText(null);
+                            assert b.isSelected() ? tip.contains("ALICE (you)") && tip.contains("Remove :thumbsup:")
+                                : tip.contains("bob") && tip.contains("Add :heart:") : tip;
                             b.doClick(0);
                         }
                     }
