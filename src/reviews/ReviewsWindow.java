@@ -50,7 +50,9 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private final PropertiesComponent prefs = PropertiesComponent.getInstance();
         private final ReviewPanel ui = new ReviewPanel(this::select, this::threadAction, this::changeComparison);
         private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-        private final javax.swing.Timer timer;
+        private final ActivityTimer timer;
+        private Future<?> checking;
+        private int checkGeneration;
         private final QueueCounts counts;
         private final Set<String> seen = new HashSet<>();
         private String host = "", scope = "", account = "";
@@ -70,9 +72,10 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 var client = api;
                 return background(() -> client.countSinceReview(pull), done::accept, error -> done.accept(COUNT_UNAVAILABLE));
             });
-            timer = new javax.swing.Timer(600_000, e -> {
-                if (api != null && review == null && !busy && (alerts || window.isVisible())) refresh();
-            });
+            timer = new ActivityTimer(
+                () -> api != null && !disposed && review == null && !busy && checking == null &&
+                    (loading == null || loading.isDone()),
+                window::isVisible, () -> alerts, this::refresh, this::checkActivity);
             alerts = prefs.getBoolean(PREFIX + "alerts", false);
             window.setTitleActions(List.of(new DumbAwareAction("Refresh reviews", null, AllIcons.Actions.Refresh) {
                 @Override public void actionPerformed(@NotNull AnActionEvent e) { refresh(); }
@@ -221,7 +224,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         }
 
         private void connect(String server, char[] supplied) {
-            busy = true;
+            beginRequest();
             ui.status.setText("Opening Bitbucket account…");
             background(() -> {
                 var credentials = new CredentialAttributes("Bitbucket Reviews — " + Bitbucket.server(server));
@@ -256,6 +259,36 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }, this::failed);
         }
 
+        private void beginRequest() {
+            busy = true;
+            if (checking != null) {
+                checkGeneration++;
+                checking.cancel(true);
+                checking = null;
+            }
+        }
+
+        private void checkActivity() {
+            if (account.isEmpty()) {
+                refresh();
+                return;
+            }
+            var client = api;
+            var rows = ui.pulls();
+            int generation = checkGeneration, ticket = selection, request = fileRequest;
+            checking = background(() -> client.inbox(rows), inbox -> {
+                if (generation != checkGeneration) return;
+                checking = null;
+                timer.succeeded(false);
+                if (inbox == null || ticket != selection || request != fileRequest || review != null) return;
+                showInbox(inbox, notice, false);
+            }, error -> {
+                if (generation != checkGeneration) return;
+                checking = null;
+                timer.failed();
+            });
+        }
+
         private void refresh() { refresh(""); }
 
         private void refresh(String warning) { refresh(warning, 0); }
@@ -263,32 +296,38 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private void refresh(String warning, int retryTicket) {
             if (busy) return;
             if (api == null) { configure(); return; }
-            busy = true;
+            beginRequest();
             ui.status.setText("Refreshing assigned reviews…");
             background(api::inbox, inbox -> {
                 busy = false;
                 if (retryTicket != 0 && retryTicket != selection) return;
-                scope = PREFIX + host + "/" + inbox.user() + "/";
-                account = inbox.user() + "   ·   " + host;
-                notice = warning.isEmpty() ? (inbox.jiraFailed() ? "Jira unavailable" : "") : warning;
-                ui.display(inbox.pulls(), retryTicket != 0, (p, old) -> {
-                    p.pinned = prefs.getBoolean(scope + "pin." + p.key);
-                    String mark = scope + "seen." + p.key;
-                    p.reviewed = p.snapshot().equals(prefs.getValue(mark));
-                    if (!p.reviewed) prefs.unsetValue(mark);
-                    if (alerts && !p.draft && !p.reviewed) {
-                        if (urgent(p)) notifyOnce(p, "Due for review", p.due.toString());
-                        if (p.newCommits || old != null && !old.head.equals(p.head)) notifyOnce(p, "New commits", p.head);
-                        if (old != null && p.comments > old.comments) notifyActivity(p, "New comments");
-                        if (p.lastCandidate && "Build passed".equals(p.build)) notifyOnce(p, "Last reviewer", p.head);
-                    }
-                });
-                updateTitle();
+                timer.succeeded(true);
+                showInbox(inbox, warning, retryTicket != 0);
             }, error -> {
                 busy = false;
+                timer.failed();
                 if (retryTicket == 0) ui.showError(error);
                 else if (retryTicket == selection) ui.loadFailed(error, null);
             });
+        }
+
+        private void showInbox(Inbox inbox, String warning, boolean retry) {
+            scope = PREFIX + host + "/" + inbox.user() + "/";
+            account = inbox.user() + "   ·   " + host;
+            notice = warning.isEmpty() ? (inbox.jiraFailed() ? "Jira unavailable" : "") : warning;
+            ui.display(inbox.pulls(), retry, (p, old) -> {
+                p.pinned = prefs.getBoolean(scope + "pin." + p.key);
+                String mark = scope + "seen." + p.key;
+                p.reviewed = p.snapshot().equals(prefs.getValue(mark));
+                if (!p.reviewed) prefs.unsetValue(mark);
+                if (alerts && !p.draft && !p.reviewed) {
+                    if (urgent(p)) notifyOnce(p, "Due for review", p.due.toString());
+                    if (p.newCommits || old != null && !old.head.equals(p.head)) notifyOnce(p, "New commits", p.head);
+                    if (old != null && p.comments > old.comments) notifyActivity(p, "New comments");
+                    if (p.lastCandidate && "Build passed".equals(p.build)) notifyOnce(p, "Last reviewer", p.head);
+                }
+            });
+            updateTitle();
         }
 
         private void updateTitle() {
@@ -445,7 +484,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             var choices = new Object[]{"Post " + count + (count == 1 ? " comment" : " comments"), "Cancel"};
             if (JOptionPane.showOptionDialog(owner(), form, "Submit review", JOptionPane.DEFAULT_OPTION,
                     JOptionPane.PLAIN_MESSAGE, null, choices, choices[1]) != 0 || busy || drafts != store) return;
-            busy = true;
+            beginRequest();
             ui.drafts.submit.setEnabled(false);
             ui.status.setText("Submitting comments…");
             background(() -> { store.submit(api); return null; }, ignored -> {
@@ -462,7 +501,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
 
         private void submit(Callable<Void> operation) {
             if (busy) return;
-            busy = true;
+            beginRequest();
             ui.status.setText("Sending review to Bitbucket…");
             background(operation, ignored -> { busy = false; refresh(); }, error -> {
                 failed(error);
