@@ -1,6 +1,8 @@
 package reviews;
 
 import java.util.*;
+import reviews.discussion.EmojiPicker;
+import reviews.model.Details;
 
 final class EmojiChecks {
     static void run() throws Exception {

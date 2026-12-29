@@ -3,6 +3,10 @@ package reviews;
 import com.intellij.ide.util.AppPropertyService;
 import java.io.IOException;
 import java.util.List;
+import reviews.bitbucket.Bitbucket;
+import reviews.drafts.Drafts;
+import reviews.model.Details;
+import reviews.model.Pull;
 import static reviews.ReviewSamples.*;
 
 final class BatchSubmissionChecks {

@@ -1,5 +1,8 @@
 package reviews;
 
+import reviews.discussion.Discussion;
+import reviews.discussion.Markdown;
+
 final class MarkdownChecks {
     static void run() throws Exception {
         whenRenderingUntrustedMarkdown_keepsFormattingAndDropsActiveContent();

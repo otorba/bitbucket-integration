@@ -3,6 +3,9 @@ package reviews;
 import java.util.*;
 import java.util.function.BiConsumer;
 import com.intellij.diff.util.Side;
+import reviews.diff.ReviewDiff;
+import reviews.discussion.Discussion;
+import reviews.model.Change;
 
 final class AnchorsChecks {
     private static final Change RENAME = new Change(

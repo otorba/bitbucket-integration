@@ -4,6 +4,9 @@ import com.intellij.ide.util.AppPropertyService;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import reviews.bitbucket.Bitbucket;
+import reviews.drafts.Drafts;
+import reviews.model.Details;
 
 final class DraftPanelChecks {
     static void run() throws Exception {

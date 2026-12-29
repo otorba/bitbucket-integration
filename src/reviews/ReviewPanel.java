@@ -14,10 +14,20 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.*;
-import static reviews.Bitbucket.*;
-import static reviews.Controls.*;
-import static reviews.Json.*;
-import static reviews.Pull.*;
+import reviews.bitbucket.Bitbucket;
+import reviews.diff.ChangedFiles;
+import reviews.discussion.Discussion;
+import reviews.discussion.DiscussionView;
+import reviews.drafts.DraftPanel;
+import reviews.drafts.Drafts;
+import reviews.model.Change;
+import reviews.model.Details;
+import reviews.model.Pull;
+import reviews.queue.QueueRow;
+import static reviews.bitbucket.Bitbucket.*;
+import static reviews.ui.Controls.*;
+import static reviews.model.Json.*;
+import static reviews.model.Pull.*;
 
 final class ReviewPanel extends JPanel {
     final JButton pin = new JButton(), review = new JButton("Review ▾") {

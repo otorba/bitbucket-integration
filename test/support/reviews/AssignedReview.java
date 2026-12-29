@@ -2,6 +2,10 @@ package reviews;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import reviews.discussion.Discussion;
+import reviews.discussion.Markdown;
+import reviews.model.Details;
+import reviews.model.Pull;
 import static reviews.ReviewSamples.*;
 
 // Construct on the EDT. HTTP setup runs before dispatch.

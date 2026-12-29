@@ -1,6 +1,7 @@
 package reviews;
 
 import com.google.gson.JsonParser;
+import reviews.model.Pull;
 
 final class ReviewSamples {
     static final String REQUEST = """

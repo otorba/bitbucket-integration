@@ -1,6 +1,8 @@
 package reviews;
 
 import java.util.*;
+import reviews.bitbucket.Bitbucket;
+import reviews.queue.QueueRow;
 import static reviews.ReviewSamples.*;
 
 final class AuthoredActivityChecks {

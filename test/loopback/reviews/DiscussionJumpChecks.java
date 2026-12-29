@@ -4,6 +4,7 @@ import com.google.gson.*;
 import java.io.IOException;
 import java.util.*;
 import com.intellij.diff.util.Side;
+import reviews.model.Json;
 import static reviews.SwingFixture.*;
 
 final class DiscussionJumpChecks {

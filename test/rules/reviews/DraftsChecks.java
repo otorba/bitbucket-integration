@@ -1,6 +1,11 @@
 package reviews;
 
 import java.util.*;
+import reviews.bitbucket.Bitbucket;
+import reviews.drafts.Drafts;
+import reviews.model.Change;
+import reviews.model.Details;
+import reviews.model.Pull;
 import static reviews.ReviewSamples.*;
 
 final class DraftsChecks {

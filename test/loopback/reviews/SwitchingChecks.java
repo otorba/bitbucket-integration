@@ -3,6 +3,9 @@ package reviews;
 import com.google.gson.*;
 import java.io.IOException;
 import java.util.*;
+import reviews.bitbucket.Bitbucket;
+import reviews.model.Details;
+import reviews.model.Pull;
 import static reviews.ReviewSamples.*;
 
 final class SwitchingChecks {

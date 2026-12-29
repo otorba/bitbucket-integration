@@ -3,6 +3,9 @@ package reviews;
 import java.io.IOException;
 import java.util.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import reviews.bitbucket.Bitbucket;
+import reviews.discussion.Discussion;
+import reviews.model.Details;
 import static reviews.ReviewSamples.*;
 
 final class FileContentChecks {

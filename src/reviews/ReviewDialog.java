@@ -11,9 +11,13 @@ import com.intellij.util.ui.JBUI;
 import java.util.function.Predicate;
 import javax.swing.*;
 import java.awt.*;
-import reviews.Bitbucket.FilePair;
-import static reviews.Json.object;
-import static reviews.Controls.label;
+import reviews.bitbucket.Bitbucket.FilePair;
+import reviews.diff.CommentNavigation;
+import reviews.diff.ReviewDiff;
+import reviews.model.Change;
+import reviews.model.Details;
+import static reviews.model.Json.object;
+import static reviews.ui.Controls.label;
 
 final class ReviewDialog extends DialogWrapper {
     private final ReviewSession session;

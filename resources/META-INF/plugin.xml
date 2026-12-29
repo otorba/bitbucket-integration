@@ -9,7 +9,7 @@
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="Bitbucket Reviews" anchor="bottom" icon="/icons/bitbucketReviews.svg"
                     factoryClass="reviews.ReviewsWindow"/>
-        <diff.DiffExtension implementation="reviews.ReviewDiff"/>
+        <diff.DiffExtension implementation="reviews.diff.ReviewDiff"/>
         <notificationGroup id="Bitbucket Reviews" displayType="BALLOON"/>
     </extensions>
 </idea-plugin>

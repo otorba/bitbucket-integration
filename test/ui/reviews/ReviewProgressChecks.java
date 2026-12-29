@@ -1,5 +1,9 @@
 package reviews;
 
+import reviews.diff.ChangedFiles;
+import reviews.model.Change;
+import reviews.model.Details;
+
 final class ReviewProgressChecks {
     static void run() throws Exception {
         var d = Loopback.details();

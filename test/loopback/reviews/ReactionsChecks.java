@@ -1,6 +1,7 @@
 package reviews;
 
 import java.util.*;
+import reviews.discussion.Reaction;
 import static reviews.SwingFixture.*;
 
 final class ReactionsChecks {

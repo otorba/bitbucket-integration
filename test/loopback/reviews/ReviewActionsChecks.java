@@ -2,6 +2,7 @@ package reviews;
 
 import java.io.IOException;
 import java.util.*;
+import reviews.model.Json;
 import static reviews.ReviewSamples.*;
 
 final class ReviewActionsChecks {

@@ -1,6 +1,8 @@
 package reviews;
 
 import java.util.*;
+import reviews.queue.QueueCounts;
+import reviews.queue.QueueRow;
 import static reviews.ReviewSamples.*;
 import static reviews.SwingFixture.*;
 

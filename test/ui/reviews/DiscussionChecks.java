@@ -1,6 +1,11 @@
 package reviews;
 
 import java.util.*;
+import reviews.bitbucket.Bitbucket;
+import reviews.discussion.Discussion;
+import reviews.discussion.Markdown;
+import reviews.drafts.Drafts;
+import reviews.model.Details;
 import static reviews.SwingFixture.*;
 
 final class DiscussionChecks {

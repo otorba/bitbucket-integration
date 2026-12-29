@@ -7,6 +7,7 @@ import com.intellij.ui.content.ContentFactory;
 import org.jetbrains.annotations.NotNull;
 import javax.swing.*;
 import java.awt.*;
+import reviews.queue.AuthorBadge;
 
 public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
     static final String PREFIX = "dev.otorba.bitbucket.reviews.";

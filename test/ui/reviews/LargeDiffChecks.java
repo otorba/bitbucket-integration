@@ -2,6 +2,12 @@ package reviews;
 
 import com.google.gson.*;
 import java.util.*;
+import reviews.bitbucket.Bitbucket;
+import reviews.diff.CommentNavigation;
+import reviews.discussion.Discussion;
+import reviews.model.Change;
+import reviews.model.Details;
+import reviews.model.Json;
 import static reviews.SwingFixture.*;
 
 final class LargeDiffChecks {

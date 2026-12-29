@@ -1,6 +1,7 @@
 package reviews;
 
 import java.io.IOException;
+import reviews.bitbucket.ServerSettings;
 import static reviews.ReviewSamples.*;
 
 final class InboxChecks {

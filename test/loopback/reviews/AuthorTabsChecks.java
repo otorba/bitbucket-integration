@@ -2,6 +2,8 @@ package reviews;
 
 import com.google.gson.*;
 import java.util.*;
+import reviews.bitbucket.Bitbucket;
+import reviews.model.Pull;
 import static reviews.ReviewSamples.*;
 import static reviews.SwingFixture.*;
 

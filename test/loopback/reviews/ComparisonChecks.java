@@ -2,6 +2,9 @@ package reviews;
 
 import java.io.IOException;
 import java.util.*;
+import reviews.bitbucket.Bitbucket;
+import reviews.model.Details;
+import reviews.model.Json;
 import static reviews.ReviewSamples.*;
 
 final class ComparisonChecks {

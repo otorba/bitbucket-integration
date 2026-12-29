@@ -1,6 +1,11 @@
 package reviews;
 
 import java.util.*;
+import reviews.discussion.Discussion;
+import reviews.model.Details;
+import reviews.model.Pull;
+import reviews.queue.QueueCounts;
+import reviews.queue.QueueRow;
 import static reviews.ReviewSamples.*;
 
 final class QueueCountsChecks {

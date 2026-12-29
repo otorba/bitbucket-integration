@@ -1,6 +1,9 @@
 package reviews;
 
 import java.util.*;
+import reviews.bitbucket.Bitbucket;
+import reviews.model.Pull;
+import reviews.queue.AuthorBadge;
 import static reviews.ReviewSamples.*;
 
 final class BadgeChecks {

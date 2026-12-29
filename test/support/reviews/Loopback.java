@@ -7,6 +7,9 @@ import java.net.*;
 import java.nio.file.*;
 import java.util.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import reviews.bitbucket.Bitbucket;
+import reviews.model.Details;
+import reviews.model.Pull;
 import static reviews.ReviewSamples.*;
 
 // One synthetic server and real client per scenario. Close both even if an assertion fails.

@@ -1,6 +1,8 @@
 package reviews;
 
 import java.util.*;
+import reviews.discussion.Discussion;
+import reviews.model.Details;
 import static reviews.ReviewSamples.*;
 import static reviews.SwingFixture.*;
 

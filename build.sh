@@ -17,12 +17,23 @@ mkdir -p "$work/BitbucketReviews/lib" "$work/classes" "$work/tests"
 compile() {
   "$jdk/bin/javac" -encoding UTF-8 -proc:none --release 21 -cp "$sdk/lib/*:$work/classes" "$@"
 }
-compile -d "$work/classes" src/reviews/*.java
+# Dependencies point left. Each package compiles against only the ones before it, so a reverse import fails here.
+packages=(model ui discussion bitbucket drafts queue diff .)
+for package in "${packages[@]}"; do
+  compile -d "$work/classes" src/reviews/"$package"/*.java
+done
+for dir in src/reviews/*/; do
+  if [[ " ${packages[*]} " != *" $(basename "$dir") "* ]]; then
+    echo "Add $dir to the package order in build.sh." >&2
+    exit 1
+  fi
+done
 mkdir -p "$work/classes/META-INF" "$work/classes/icons"
 cp resources/META-INF/plugin.xml "$work/classes/META-INF/"
 cp resources/icons/*.svg "$work/classes/icons/"
 (cd "$work/classes" && zip -q -r "$work/BitbucketReviews/lib/bitbucket-reviews.jar" .)
-compile -d "$work/tests" test/*/reviews/*.java
+find test/{rules,ui,loopback,support} -name '*.java' > "$work/tests.txt"
+compile -d "$work/tests" "@$work/tests.txt"
 mkdir -p "$work/home"
 # Native Rider controls use the same Swing access and JNA dispatch library as the IDE.
 "$jdk/bin/java" --add-opens=java.desktop/javax.swing=ALL-UNNAMED \

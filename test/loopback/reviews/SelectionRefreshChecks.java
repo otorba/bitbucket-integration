@@ -2,6 +2,8 @@ package reviews;
 
 import java.io.IOException;
 import java.util.*;
+import reviews.bitbucket.Bitbucket;
+import reviews.model.Pull;
 import static reviews.ReviewSamples.*;
 
 final class SelectionRefreshChecks {

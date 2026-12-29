@@ -4,6 +4,10 @@ import com.google.gson.JsonObject;
 import javax.swing.*;
 import java.util.*;
 
+import reviews.bitbucket.Bitbucket;
+import reviews.discussion.Reaction;
+import reviews.model.Details;
+import reviews.model.Pull;
 import static reviews.SwingFixture.link;
 
 // The calling test thread owns HTTP. Swing controls are accessed on the EDT.
