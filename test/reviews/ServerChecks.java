@@ -69,6 +69,7 @@ final class ServerChecks {
         else if (path.contains("jira-integration")) response = jira;
         else if (path.contains("/stats/")) response = "{\"successful\":1,\"failed\":0,\"inProgress\":0}";
         else if (path.endsWith("/pull-requests/42")) response = current;
+        else if (path.endsWith("/pull-requests/43")) response = REQUEST.replace("42,", "43,");
         else if (path.contains("/activities?")) response = THREAD;
         else if (path.contains("/commits?")) response = reviewedPage == null ? """
             {"values":[{"id":"head","parents":[{"id":"old"}]}],"isLastPage":true}
@@ -120,6 +121,21 @@ final class ServerChecks {
             """.formatted(end == rangeSize, end, values);
     }
 
+    private void reuseFiles(String host, Bitbucket.Details d) throws Exception {
+        try (var client = new Bitbucket(host, "example")) {
+            var move = d.files().getFirst();
+            int start = calls.size();
+            assert client.preview(d, move).equals("after");
+            assert client.file(d, move).equals(new Bitbucket.FilePair("before", "after"));
+            assert client.file(d, move).equals(new Bitbucket.FilePair("before", "after"));
+            assert calls.size() - start == 2 : "Preview and two diffs downloaded " + (calls.size() - start) + " file bodies";
+            var range = client.sinceReview(d, ignored -> {});
+            start = calls.size();
+            assert client.file(range, range.files().getFirst()).equals(new Bitbucket.FilePair("last reviewed", "after"));
+            assert calls.size() == start + 1 : "Expected only the other base";
+        }
+    }
+
     private void responseSizes(Bitbucket api, Bitbucket.Details d) throws Exception {
         var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
         var added = d.files().get(1);
@@ -127,6 +143,8 @@ final class ServerChecks {
         long bytes = bean.getCurrentThreadAllocatedBytes();
         assert api.file(d, added).after().length() == raw.length;
         long fileBytes = bean.getCurrentThreadAllocatedBytes() - bytes;
+        // This fixture deliberately changes bytes at the same immutable URL.
+        api.clearCaches();
         raw = Arrays.copyOf(raw, raw.length + 1);
         try { api.file(d, added); throw new AssertionError("Oversized file accepted"); }
         catch (IOException expected) { assert expected.getMessage().contains("4 MiB") : expected; }
@@ -139,6 +157,7 @@ final class ServerChecks {
         raw = "€ and 𐐷".getBytes(UTF_8);
         assert api.file(d, added).after().equals("€ and 𐐷");
         raw = null;
+        api.clearCaches();
         fullPage = CHANGE + " ".repeat(1 << 20);
         bytes = bean.getCurrentThreadAllocatedBytes();
         assert api.details(d.pull()).files().equals(d.files());
@@ -510,6 +529,7 @@ final class ServerChecks {
             mergedTarget(api, p);
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
+            reuseFiles(host, d);
             responseSizes(api, d);
             var counts = new ArrayList<Integer>();
             var since = api.sinceReview(d, counts::add);

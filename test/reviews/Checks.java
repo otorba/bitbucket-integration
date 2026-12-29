@@ -4,8 +4,39 @@ import java.time.LocalDate;
 import com.intellij.diff.util.Side;
 import java.util.ArrayList;
 import java.util.function.BiConsumer;
+import java.util.concurrent.*;
 
 public class Checks {
+    private static void retention() throws Exception {
+        var cache = new ReadCache<String, String>(2, 6, (key, value) -> value.length());
+        cache.get("a", () -> "aaa");
+        cache.get("b", () -> "bb");
+        assert cache.peek("a").equals("aaa");
+        cache.get("c", () -> "c");
+        assert cache.peek("b") == null && cache.peek("a") != null : "Entry cap ignored recent use";
+        cache.get("d", () -> "dddddd");
+        assert cache.peek("a") == null && cache.peek("c") == null : "Weight limit exceeded";
+        assert cache.get("huge", () -> "toolarge").equals("toolarge");
+        assert cache.peek("huge") == null && cache.peek("d") != null;
+        cache.limits(2, 0);
+        assert cache.peek("d") == null;
+        cache.limits(2, 6);
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var late = pool.submit(() -> cache.get("a", () -> {
+                started.countDown();
+                release.await(5, TimeUnit.SECONDS);
+                return "old";
+            }));
+            assert started.await(5, TimeUnit.SECONDS);
+            cache.clear();
+            cache.get("a", () -> "new");
+            release.countDown();
+            assert late.get().equals("old") && cache.peek("a").equals("new") : "Invalidated load replaced a new value";
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         LocalDate day = LocalDate.of(2026, 12, 28);
         for (String text : new String[]{"**Deadline**\n28.12.26", "2026-12-28", "срок 28 декабря 2026",
@@ -84,6 +115,7 @@ public class Checks {
         discussion.forFile(rename, true, (at, index) -> found.add(index));
         assert found.equals(java.util.List.of(0, 1, 2)) && discussion.closed == 1;
         System.out.println("Source lines, renamed paths and inline links passed");
+        retention();
         new ServerChecks().run();
     }
 }

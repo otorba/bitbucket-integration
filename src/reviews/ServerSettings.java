@@ -12,6 +12,7 @@ final class ServerSettings {
     private final Set<String> types, tested;
     private final Map<String, Integer> ranks = new HashMap<>();
     final boolean jira;
+    final long fileCacheBytes;
     final String fields;
 
     static ServerSettings load(String server) throws IOException {
@@ -21,12 +22,13 @@ final class ServerSettings {
             return new ServerSettings(object(servers, server));
         } catch (NoSuchFileException absent) {
             return new ServerSettings(new JsonObject());
-        } catch (JsonParseException | IllegalStateException | IllegalArgumentException | ClassCastException e) {
+        } catch (JsonParseException | IllegalStateException | IllegalArgumentException | ArithmeticException | UnsupportedOperationException | ClassCastException e) {
             throw new IOException("Check the server profile in " + path + " and refresh.", e);
         }
     }
 
     private ServerSettings(JsonObject profile) {
+        fileCacheBytes = limit(profile, "fileCacheMiB", 32) << 20;
         prefix = str(profile, "versionPrefix");
         jira = "true".equals(str(profile, "jira"));
         types = names(profile, "qaTypes");
@@ -48,6 +50,13 @@ final class ServerSettings {
             for (String name : lower(level.getAsString()).split("\\|")) ranks.put(name.strip(), rank);
             rank++;
         }
+    }
+
+    private static long limit(JsonObject profile, String key, int fallback) {
+        if (!profile.has(key)) return fallback;
+        int value = profile.get(key).getAsBigDecimal().intValueExact();
+        if (value < 0 || value > 512) throw new IllegalArgumentException(key);
+        return value;
     }
 
     private static String lower(String s) { return s.toLowerCase(Locale.ROOT); }

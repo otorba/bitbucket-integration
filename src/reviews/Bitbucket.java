@@ -20,6 +20,9 @@ final class Bitbucket implements AutoCloseable {
     private static final int MAX_FILE = 4 << 20, MAX_PAGE = 16 << 20;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final String host, token;
+    private final ReadCache<String, String> bodies = new ReadCache<>(512, 32L << 20,
+        (url, text) -> 192L + 2L * (url.length() + text.length()));
+    private String account;
 
     Bitbucket(String host, String token) {
         this.host = host;
@@ -35,7 +38,12 @@ final class Bitbucket implements AutoCloseable {
     }
 
     @Override public void close() {
+        clearCaches();
         http.shutdownNow();
+    }
+
+    void clearCaches() {
+        bodies.clear();
     }
 
     private static String encode(String part) {
@@ -115,6 +123,11 @@ final class Bitbucket implements AutoCloseable {
     Inbox inbox() throws IOException, InterruptedException {
         var settings = ServerSettings.load(host);
         String me = who();
+        if (!me.equals(account)) {
+            clearCaches();
+            account = me;
+        }
+        bodies.limits(512, settings.fileCacheBytes);
         var pulls = new ArrayList<Pull>();
         var keys = new LinkedHashSet<String>();
         pages(API + "/dashboard/pull-requests?state=OPEN&role=REVIEWER", 100, page -> {
@@ -384,6 +397,10 @@ final class Bitbucket implements AutoCloseable {
         String path = before ? change.oldPath : change.path;
         String name = Arrays.stream(path.split("/")).map(Bitbucket::encode).collect(Collectors.joining("/"));
         String url = API + repository(d.pull, source) + "/raw/" + name + "?at=" + encode(before ? d.from : d.to);
+        return bodies.get(url, () -> readFile(url));
+    }
+
+    private String readFile(String url) throws IOException, InterruptedException {
         var res = request("GET", url, null, true);
         try (var stream = res.body()) {
             long length = res.headers().firstValueAsLong("Content-Length").orElse(8192);
