@@ -66,20 +66,28 @@ final class SwitchingChecks {
         panel.files.collapseRow(0);
         panel.discussion.resolved.setSelected(true);
         var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+        long elapsed = 0, slowest = 0, firstPair = 0;
         long bytes = bean.getCurrentThreadAllocatedBytes();
-        long start = System.nanoTime();
         for (int i = 0; i < 10; i++) {
+            long start = System.nanoTime();
             panel.queue.setSelectedIndex(1);
+            long outbound = System.nanoTime() - start;
             panel.tabs.setSelectedIndex(3);
             panel.discussion.resolved.setSelected(false);
+            start = System.nanoTime();
             panel.queue.setSelectedIndex(0);
-            if (i == 0) System.out.printf(Locale.ROOT, "First warm pair %.1f ms%n", (System.nanoTime() - start) / 1e6);
+            long inbound = System.nanoTime() - start;
+            elapsed += outbound + inbound;
+            slowest = Math.max(slowest, Math.max(outbound, inbound));
+            if (i == 0) firstPair = elapsed;
             assert panel.tabs.getSelectedIndex() == 1 : "Returning to Changes opened tab " + panel.tabs.getSelectedIndex();
             assert file.equals(panel.files.selectedFile()) && panel.files.isCollapsed(0) : "Lost file selection or expansion";
             assert panel.discussion.resolved.isSelected();
         }
-        System.out.printf(Locale.ROOT, "20 warm switches averaged %.2f ms and %.3f MiB allocated per switch on EDT%n",
-            (System.nanoTime() - start) / 20e6, (bean.getCurrentThreadAllocatedBytes() - bytes) / 20.0 / 1048576);
+        long allocated = bean.getCurrentThreadAllocatedBytes() - bytes;
+        System.out.printf(Locale.ROOT, "20 warm selections on EDT: first pair %.2f ms, mean %.2f ms, slowest %.2f ms, " +
+            "%.3f MiB allocated per switch including tab changes%n",
+            firstPair / 1e6, elapsed / 20e6, slowest / 1e6, allocated / 20.0 / 1048576);
         panel.display(pulls);
         assert file.equals(panel.files.selectedFile()) && panel.files.isCollapsed(0);
         var model = panel.files.getModel();
