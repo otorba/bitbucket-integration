@@ -256,6 +256,10 @@ final class ServerChecks {
             assert repeat.rows() == changed.rows() : "Quiet poll replaced the dashboard";
             var row = repeat.rows().get("DEMO/repo#44");
             assert row.authored && row.description.isEmpty() && row.participants.isEmpty() && !row.pending();
+            authored = mine.replace("commentCount\":2", "commentCount\":0").replace("openTaskCount\":1", "openTaskCount\":2");
+            var tasks = client.authored(repeat).rows().get(row.key);
+            assert Presentation.flags(tasks).equals("0 comments   ·   2 open tasks") : Presentation.flags(tasks);
+            assert Presentation.flags(row).contains("4 comments   ·   1 open task") : Presentation.flags(row);
             authored = mine.replace("OPEN", "MERGED");
             assert client.authored(changed).rows().isEmpty();
         } finally {

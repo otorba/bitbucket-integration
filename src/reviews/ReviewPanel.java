@@ -438,8 +438,7 @@ final class ReviewPanel extends JPanel {
             case "Build failed" -> RED;
             default -> MUTED;
         });
-        int n = active.tasks;
-        tasks.setText(n == 0 ? "" : n + (n == 1 ? " open task" : " open tasks"));
+        tasks.setText(openTasks(active.tasks));
         reviewers.setText(p.approvals + "/" + p.reviewers + " approved ▾");
         var avatars = new Initials(p.reviewers);
         reviewers.setIcon(avatars);

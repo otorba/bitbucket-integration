@@ -22,7 +22,7 @@ Review assigned Bitbucket Data Center PRs and reply to comments on your own PRs 
 
 ## Comments on PRs you authored
 
-Choose **My PRs** from the **Awaiting me** menu to see your open PRs, including drafts, with unread feedback first. Select a PR to open **Discussion**. Choose **Reply** under a thread to respond, then **Save draft** or **Post now**. You can edit and submit saved replies from **My drafts**. Use **Show resolved** for resolved threads.
+Choose **My PRs** from the **Awaiting me** menu to see your open PRs, including drafts, with unread feedback first. The list shows Bitbucket’s comment and open task counts separately. Select a PR to open **Discussion**, which counts visible threads, including tasks. Choose **Reply** under a thread to respond, then **Save draft** or **Post now**. You can edit and submit saved replies from **My drafts**. Use **Show resolved** for resolved threads.
 
 An orange dot on the Bitbucket Reviews icon means someone else added a comment or reply to one of your open PRs. **New comments on my PRs** takes you directly to the selected discussion in Rider. Viewing the loaded discussion clears that PR’s indicator. **Dismiss all** clears all indicators locally. PRs assigned to you as a reviewer never trigger this dot.
 

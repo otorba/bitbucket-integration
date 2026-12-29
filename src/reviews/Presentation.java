@@ -50,6 +50,10 @@ final class Presentation {
         return p.pending() && p.due != null && !p.due.isAfter(LocalDate.now());
     }
 
+    static String openTasks(int count) {
+        return count == 0 ? "" : count + (count == 1 ? " open task" : " open tasks");
+    }
+
     static String flags(Pull p) {
         var flags = new StringJoiner("   ·   ");
         if (p.filesSinceReview != null) {
@@ -58,7 +62,10 @@ final class Presentation {
                 count == 1 ? "1 file since review" : count + " files since review");
         } else if (p.newCommits) flags.add("Counting files…");
         if (p.unreadComments) flags.add("New comments");
-        if (p.authored) flags.add(p.comments == 1 ? "1 comment" : p.comments + " comments");
+        if (p.authored) {
+            flags.add(p.comments == 1 ? "1 comment" : p.comments + " comments");
+            if (p.tasks > 0) flags.add(openTasks(p.tasks));
+        }
         if (p.unreadCommits) flags.add("New commits");
         if (p.pinned) flags.add("Pinned");
         if (p.draft) flags.add("Draft");
