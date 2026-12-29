@@ -25,6 +25,51 @@ final class ReviewPanelChecks {
             whenDisplayingLargeQueue_boundsRendererWork();
             whenDisconnecting_releasesQueuePrototype();
         });
+        whenSelectionChangesBeforeScrollRestoration_keepsNewReviewAtTop(d);
+    }
+
+    private static void whenSelectionChangesBeforeScrollRestoration_keepsNewReviewAtTop(Bitbucket.Details d) throws Exception {
+        // Arrange
+        var other = samplePull(REQUEST.replace("42,", "75,"));
+        var commits = Collections.nCopies(100, "abcd   Author\nUpdate plan");
+        var first = new Bitbucket.Details(d.pull(), d.from(), d.to(), d.files(), d.threads(), commits, d.build(), true);
+        var second = new Bitbucket.Details(other, d.from(), d.to(), d.files(), d.threads(), commits, d.build(), true);
+        var discussion = new Presentation.Discussion(d.threads());
+        var owner = new ReviewPanel[1];
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            var panel = owner[0] = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
+            panel.display(List.of(first.pull(), other));
+            panel.queue.setSelectedValue(first.pull(), false);
+            panel.setSize(1386, 340);
+            panel.tabs.setSelectedIndex(3);
+            panel.details(first, first, "", discussion, null);
+            layout(panel);
+        });
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            var panel = owner[0];
+            var viewport = (javax.swing.JViewport) panel.commits.getParent();
+            viewport.setViewPosition(new java.awt.Point(0, 180));
+            panel.queue.clearSelection();
+            panel.queue.setSelectedValue(first.pull(), false);
+
+            // Act
+            panel.details(first, first, "", discussion, null);
+            // Switch before Swing handles the first review's queued scroll restoration.
+            panel.queue.setSelectedValue(other, false);
+            panel.tabs.setSelectedIndex(3);
+            panel.details(second, second, "", discussion, null);
+            layout(panel);
+            viewport.setViewPosition(new java.awt.Point(0, 0));
+        });
+
+        // Assert
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            var panel = owner[0];
+            assert panel.selected == second && panel.tabs.getSelectedIndex() == 3;
+            assert panel.commits.getVisibleRect().y == 0
+                : "Old review moved the new commit list to " + panel.commits.getVisibleRect().y;
+        });
     }
 
     private static void whenStatusIsCleared_hidesBanner() {
