@@ -1,34 +1,75 @@
 package reviews;
 
+import com.intellij.ide.util.AppPropertyService;
+import javax.swing.SwingUtilities;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+
 final class DraftPanelChecks {
     static void run() throws Exception {
-        var d = Loopback.details();
-        javax.swing.SwingUtilities.invokeAndWait(() -> draftControls(d));
+        var details = Loopback.details();
+        SwingUtilities.invokeAndWait(() -> {
+            whenReviewOpens_showsEmptyDraftQueue(details);
+            whenDraftsRefresh_rendersPreviewOncePerUpdate(details);
+            whenDraftsReopen_selectsDraftAndEnablesActions(details);
+        });
     }
 
-    private static void draftControls(Bitbucket.Details d) {
+    private static Drafts savedDraft(Bitbucket.Details details) {
+        var storage = new AppPropertyService();
+        var drafts = new Drafts(storage, "server/alice/", details.pull());
+        drafts.add(Bitbucket.commentBody("Updated", false, null, details.files().getFirst(), 7, "REMOVED"));
+        return new Drafts(storage, "server/alice/", details.pull());
+    }
+
+    private static void whenReviewOpens_showsEmptyDraftQueue(Bitbucket.Details details) {
+        // Arrange
         var review = new AssignedReview();
+
+        // Act
+        review.open(details);
+
+        // Assert
+        assert review.panel.tabs.indexOfTab("My drafts (0)") >= 0;
+    }
+
+    private static void whenDraftsRefresh_rendersPreviewOncePerUpdate(Bitbucket.Details details) {
+        for (int updates : new int[]{1, 2}) {
+            // Arrange
+            var review = new AssignedReview();
+            review.open(details);
+            var drafts = savedDraft(details);
+            int[] inserts = {0};
+            review.panel.drafts.preview.getDocument().addDocumentListener(new DocumentListener() {
+                public void insertUpdate(DocumentEvent e) { inserts[0]++; }
+                public void removeUpdate(DocumentEvent e) {}
+                public void changedUpdate(DocumentEvent e) {}
+            });
+
+            // Act
+            for (int i = 0; i < updates; i++) review.panel.showDrafts(drafts);
+
+            // Assert
+            assert inserts[0] == updates : updates + " updates rendered " + inserts[0] + " previews";
+        }
+    }
+
+    private static void whenDraftsReopen_selectsDraftAndEnablesActions(Bitbucket.Details details) {
+        // Arrange
+        var review = new AssignedReview();
+        review.open(details);
         var panel = review.panel;
-        review.open(d);
-        var storage = new com.intellij.ide.util.AppPropertyService();
-        var reopened = new Drafts(storage, "server/alice/", review.p);
-        reopened.add(Bitbucket.commentBody("Updated", false, null, d.files().getFirst(), 7, "REMOVED"));
-        assert panel.tabs.indexOfTab("My drafts (0)") >= 0
-            : "No local draft queue on a loaded review, tabs: " + panel.tabs.getTabCount();
-        int[] inserts = {0};
-        panel.drafts.preview.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { inserts[0]++; }
-            public void removeUpdate(javax.swing.event.DocumentEvent e) {}
-            public void changedUpdate(javax.swing.event.DocumentEvent e) {}
-        });
-        panel.showDrafts(reopened);
-        assert inserts[0] == 1 : "Rendered a single draft " + inserts[0] + " times";
-        panel.showDrafts(reopened);
-        assert inserts[0] == 2 && panel.drafts.list.getSelectedIndex() == 0;
+        var drafts = savedDraft(details);
+        panel.showDrafts(drafts);
+
+        // Act
+        panel.showDrafts(drafts);
+
+        // Assert
+        assert panel.drafts.list.getSelectedIndex() == 0;
         assert panel.tabs.indexOfTab("My drafts (1)") >= 0;
-        assert panel.drafts.preview.getText().contains("Updated") && panel.drafts.edit.isEnabled();
-        assert panel.drafts.discard.isEnabled();
-        assert panel.drafts.submit.getText().equals("Submit review…") && panel.drafts.submit.isEnabled()
-            : "No batch review action for saved comments";
+        assert panel.drafts.preview.getText().contains("Updated");
+        assert panel.drafts.edit.isEnabled() && panel.drafts.discard.isEnabled();
+        assert panel.drafts.submit.getText().equals("Submit review…") && panel.drafts.submit.isEnabled();
     }
 }

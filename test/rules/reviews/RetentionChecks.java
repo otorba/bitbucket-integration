@@ -4,36 +4,120 @@ import java.util.concurrent.*;
 
 final class RetentionChecks {
     static void run() throws Exception {
-        var cache = new ReadCache<String, String>(2, 6, (key, value) -> value.length());
+        whenEntryLimitIsReached_evictsLeastRecentlyUsed();
+        whenPayloadFillsBudget_evictsAllOlderEntries();
+        whenPayloadIsOversized_returnsWithoutEvictingOtherEntries();
+        whenBudgetIsDisabled_releasesExistingEntries();
+        whenClearedDuringLoad_lateResultOnlyReachesOriginalCaller();
+        whenTabFinishesAfterRefresh_keepsNewerValue();
+        whenTabExceedsBudget_dropsCachedValue();
+    }
+
+    private static ReadCache<String, String> cache() {
+        return new ReadCache<>(2, 6, (key, value) -> value.length());
+    }
+
+    private static void whenEntryLimitIsReached_evictsLeastRecentlyUsed() throws Exception {
+        // Arrange
+        var cache = cache();
         cache.get("a", () -> "aaa");
         cache.get("b", () -> "bb");
-        assert cache.peek("a").equals("aaa");
+        var recent = cache.peek("a");
+
+        // Act
         cache.get("c", () -> "c");
-        assert cache.peek("b") == null && cache.peek("a") != null : "Entry cap ignored recent use";
+
+        // Assert
+        assert recent.equals("aaa");
+        assert cache.peek("b") == null && cache.peek("a").equals("aaa") && cache.peek("c").equals("c");
+    }
+
+    private static void whenPayloadFillsBudget_evictsAllOlderEntries() throws Exception {
+        // Arrange
+        var cache = cache();
+        cache.get("a", () -> "aaa");
+        cache.get("c", () -> "c");
+
+        // Act
         cache.get("d", () -> "dddddd");
-        assert cache.peek("a") == null && cache.peek("c") == null : "Weight limit exceeded";
-        assert cache.get("huge", () -> "toolarge").equals("toolarge");
-        assert cache.peek("huge") == null && cache.peek("d") != null;
+
+        // Assert
+        assert cache.peek("a") == null && cache.peek("c") == null;
+        assert cache.peek("d").equals("dddddd");
+    }
+
+    private static void whenPayloadIsOversized_returnsWithoutEvictingOtherEntries() throws Exception {
+        // Arrange
+        var cache = cache();
+        cache.get("d", () -> "dddddd");
+
+        // Act
+        var result = cache.get("huge", () -> "toolarge");
+
+        // Assert
+        assert result.equals("toolarge");
+        assert cache.peek("huge") == null && cache.peek("d").equals("dddddd");
+    }
+
+    private static void whenBudgetIsDisabled_releasesExistingEntries() throws Exception {
+        // Arrange
+        var cache = cache();
+        cache.get("d", () -> "dddddd");
+
+        // Act
         cache.limits(2, 0);
+
+        // Assert
         assert cache.peek("d") == null;
-        cache.limits(2, 6);
+    }
+
+    private static void whenClearedDuringLoad_lateResultOnlyReachesOriginalCaller() throws Exception {
+        // Arrange
+        var cache = cache();
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var late = pool.submit(() -> cache.get("a", () -> {
                 started.countDown();
-                release.await(5, TimeUnit.SECONDS);
+                if (!release.await(5, TimeUnit.SECONDS)) throw new TimeoutException("Load was never released");
                 return "old";
             }));
-            assert started.await(5, TimeUnit.SECONDS);
+            if (!started.await(5, TimeUnit.SECONDS)) throw new TimeoutException("Load never started");
             cache.clear();
             cache.get("a", () -> "new");
+
+            // Act
             release.countDown();
-            assert late.get().equals("old") && cache.peek("a").equals("new") : "Invalidated load replaced a new value";
-            cache.replace("a", late.get(), "late");
-            assert cache.peek("a").equals("new") : "Late tab replaced newer contents";
-            cache.replace("a", cache.peek("a"), "toolarge");
-            assert cache.peek("a") == null : "Tab data exceeded the payload budget";
+            var result = late.get();
+
+            // Assert
+            assert result.equals("old") && cache.peek("a").equals("new");
         }
+    }
+
+    private static void whenTabFinishesAfterRefresh_keepsNewerValue() throws Exception {
+        // Arrange
+        var cache = cache();
+        var old = cache.get("a", () -> "old");
+        cache.clear();
+        cache.get("a", () -> "new");
+
+        // Act
+        cache.replace("a", old, "late");
+
+        // Assert
+        assert cache.peek("a").equals("new");
+    }
+
+    private static void whenTabExceedsBudget_dropsCachedValue() throws Exception {
+        // Arrange
+        var cache = cache();
+        var current = cache.get("a", () -> "new");
+
+        // Act
+        cache.replace("a", current, "toolarge");
+
+        // Assert
+        assert cache.peek("a") == null;
     }
 }
