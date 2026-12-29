@@ -38,8 +38,8 @@ final class ReviewPanel extends JPanel {
     final JButton diff = new JButton("Open diff"), preview = new JButton("Preview Markdown"),
         inline = new JButton("File / line comment…");
     final JBTextField search = new JBTextField();
-    static final String MINE = "My PRs";
-    final JComboBox<String> filter = new JComboBox<>(new String[]{"Awaiting me", "All assigned", "Drafts", "Reviewed", "Approved", "New commits", MINE});
+    final JTabbedPane queues = new JBTabbedPane();
+    final JComboBox<String> filter = new JComboBox<>(new String[]{"Awaiting me", "All assigned", "Drafts", "Reviewed", "Approved", "New commits"});
     final JComboBox<String> versions = new JComboBox<>(new String[]{"All versions"});
     final JComboBox<String> order = new JComboBox<>(new String[]{"By deadline", "By priority"});
     final JCheckBox since = new JCheckBox("Since my last review");
@@ -62,7 +62,8 @@ final class ReviewPanel extends JPanel {
     private final JBSplitter split = new JBSplitter(false, 0.32f);
     private List<Pull> pulls = List.of();
     private Map<String, Pull> authored = Map.of();
-    private boolean mine;
+    private String otherSearch = "";
+    private Object otherVersion = "All versions";
     Discussion discussion;
     private String pendingOverview;
     private List<String> pendingChecks;
@@ -103,19 +104,30 @@ final class ReviewPanel extends JPanel {
             // Rider can keep a single selection adjusting across focus changes.
             if (!adjusting && active != queue.getSelectedValue()) changeSelection();
         });
-        filter.addActionListener(e -> {
-            boolean next = MINE.equals(filter.getSelectedItem());
-            if (next == mine) { render(false); return; }
-            mine = next;
+        var assignedTab = new JPanel(new BorderLayout());
+        assignedTab.add(left);
+        queues.addTab("Assigned", assignedTab);
+        queues.addTab("My PRs", new JPanel(new BorderLayout()));
+        queues.addChangeListener(e -> {
+            // Share the list and its visibility/count listeners. Only filters are per queue.
+            ((JPanel) queues.getSelectedComponent()).add(left);
+            adjusting = true;
+            String query = search.getText();
+            search.setText(otherSearch);
+            otherSearch = query;
+            Object version = versions.getSelectedItem();
+            boolean mine = mine();
+            filter.setVisible(!mine);
             order.setVisible(!mine);
-            refreshRows(false);
+            refreshRows(false, otherVersion);
+            otherVersion = version;
             firePropertyChange("myPRs", !mine, mine);
         });
-        for (var combo : List.of(versions, order)) combo.addActionListener(e -> { if (!adjusting) render(false); });
+        for (var combo : List.of(filter, versions, order)) combo.addActionListener(e -> { if (!adjusting) render(false); });
         search.getDocument().addDocumentListener(new DocumentListener() {
-            public void changedUpdate(DocumentEvent e) { render(false); }
-            public void insertUpdate(DocumentEvent e) { render(false); }
-            public void removeUpdate(DocumentEvent e) { render(false); }
+            public void changedUpdate(DocumentEvent e) { if (!adjusting) render(false); }
+            public void insertUpdate(DocumentEvent e) { if (!adjusting) render(false); }
+            public void removeUpdate(DocumentEvent e) { if (!adjusting) render(false); }
         });
 
         var right = new JPanel(new BorderLayout());
@@ -182,10 +194,10 @@ final class ReviewPanel extends JPanel {
         body.add(empty, "empty");
         body.add(tabs, "review");
         right.add(body);
-        split.setFirstComponent(left);
+        split.setFirstComponent(queues);
         split.setSecondComponent(right);
         split.setDividerWidth(JBUI.scale(1));
-        left.setMinimumSize(JBUI.size(325, 140));
+        queues.setMinimumSize(JBUI.size(325, 140));
         right.setMinimumSize(JBUI.size(380, 140));
         add(split);
         status.setBorder(JBUI.Borders.empty(4, 10));
@@ -202,19 +214,19 @@ final class ReviewPanel extends JPanel {
 
     List<Pull> pulls() { return pulls; }
 
-    boolean mine() { return mine; }
+    boolean mine() { return queues.getSelectedIndex() == 1; }
 
     void authored(Map<String, Pull> rows, boolean retry) {
         if (authored == rows && !retry) {
-            if (mine) queue.repaint();
+            if (mine()) queue.repaint();
             return;
         }
         authored = rows;
-        if (mine) refreshRows(retry);
+        if (mine()) refreshRows(retry, versions.getSelectedItem());
     }
 
     void openAuthor(String key) {
-        if (!mine) filter.setSelectedItem(MINE);
+        queues.setSelectedIndex(1);
         if (!search.getText().isEmpty()) search.setText("");
         if (versions.getSelectedIndex() > 0) versions.setSelectedIndex(0);
         var row = authored.get(key);
@@ -246,16 +258,15 @@ final class ReviewPanel extends JPanel {
             prepare.accept(p, old);
         }
         this.pulls = pulls;
-        if (!mine) refreshRows(retry);
+        if (!mine()) refreshRows(retry, versions.getSelectedItem());
         if (pulls.isEmpty() && authored.isEmpty()) views.clear();
     }
 
-    private void refreshRows(boolean retry) {
+    private void refreshRows(boolean retry, Object old) {
         adjusting = true;
-        Object old = versions.getSelectedItem();
         versions.removeAllItems();
         versions.addItem("All versions");
-        (mine ? authored.values() : pulls).stream().map(Pull::version).distinct().sorted().forEach(versions::addItem);
+        (mine() ? authored.values() : pulls).stream().map(Pull::version).distinct().sorted().forEach(versions::addItem);
         versions.setSelectedItem(old);
         // An incremental check keeps the same Pull instance for every unchanged row.
         render(active == null);
@@ -266,7 +277,8 @@ final class ReviewPanel extends JPanel {
     void render(boolean reload) {
         adjusting = true;
         String query = search.getText().strip().toLowerCase(Locale.ROOT);
-        int group = filter.getSelectedIndex();
+        boolean mine = mine();
+        int group = mine ? -1 : filter.getSelectedIndex();
         Object version = versions.getSelectedIndex() <= 0 ? null : versions.getSelectedItem();
         var rows = mine ? authored.values() : pulls;
         var visible = rows.stream().filter(p -> switch (group) {
@@ -342,7 +354,7 @@ final class ReviewPanel extends JPanel {
         view = active == null ? null : views.get(active.revision);
         if (view == null) {
             view = new View();
-            if (mine) tabs.setSelectedIndex(2);
+            if (mine()) tabs.setSelectedIndex(2);
         } else tabs.setSelectedIndex(view.tab);
         resolved.setSelected(view.resolved);
         var p = active;

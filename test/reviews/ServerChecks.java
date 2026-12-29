@@ -154,9 +154,18 @@ final class ServerChecks {
                 panel.display(List.of(assigned));
                 panel.authored(mine.rows(), false);
                 assert panel.queue.getModel().getElementAt(0) == assigned;
-                panel.search.setText("unrelated");
+                panel.filter.setSelectedItem("All assigned");
+                panel.search.setText("73");
+                panel.versions.setSelectedIndex(1);
                 panel.openAuthor(p.key);
-                assert "My PRs".equals(panel.filter.getSelectedItem()) : "No My PRs filter";
+                var queues = (javax.swing.JTabbedPane) javax.swing.SwingUtilities.getAncestorOfClass(
+                    javax.swing.JTabbedPane.class, panel.queue);
+                assert queues != null && queues.indexOfTab("Assigned") == 0 && queues.indexOfTab("My PRs") == 1
+                    : "My PRs is missing from the queue tabs";
+                assert queues.getSelectedIndex() == 1 && !panel.filter.isVisible() && !panel.order.isVisible();
+                for (int i = 0; i < panel.filter.getItemCount(); i++)
+                    assert !"My PRs".equals(panel.filter.getItemAt(i));
+                assert panel.search.getText().isEmpty() && panel.versions.getSelectedIndex() == 0;
                 assert panel.queue.getSelectedValue() == p && panel.count.getText().equals("1 of 1 authored");
                 assert panel.tabs.getSelectedIndex() == 2 && panel.pulls().equals(List.of(assigned));
                 panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
@@ -175,12 +184,18 @@ final class ServerChecks {
                 panel.display(List.of(assigned));
                 panel.authored(mine.rows(), false);
                 assert loads.isEmpty() && panel.full == review.data();
-                panel.filter.setSelectedItem("Awaiting me");
+                panel.search.setText("42");
+                queues.setSelectedIndex(0);
+                assert panel.filter.isVisible() && panel.order.isVisible() && "All assigned".equals(panel.filter.getSelectedItem());
+                assert panel.search.getText().equals("73") && panel.versions.getSelectedIndex() == 1;
                 assert panel.queue.getModel().getElementAt(0) == assigned && panel.full == null;
                 panel.conversation.fireHyperlinkUpdate(reply);
                 assert replies.size() == 1;
                 panel.queue.setSelectedIndex(0);
                 assert panel.review.isVisible() && panel.tabs.isEnabledAt(1) && panel.drafts.add.isVisible();
+                panel.filter.setSelectedItem("Awaiting me");
+                queues.setSelectedIndex(1);
+                assert panel.search.getText().equals("42") && panel.queue.getModel().getElementAt(0) == p;
             });
             try { client.vote(p, "APPROVED"); throw new AssertionError("Self vote"); }
             catch (IOException expected) {}

@@ -399,7 +399,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
 
         private void openAuthor(String key) {
             pendingAuthor = key;
-            if (!ui.mine()) ui.filter.setSelectedItem(ReviewPanel.MINE);
+            if (!ui.mine()) ui.queues.setSelectedIndex(1);
             else if (!account.isEmpty() && !authorUpdate()) refresh();
         }
 
