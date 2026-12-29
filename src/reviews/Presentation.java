@@ -143,6 +143,7 @@ final class Presentation {
             this.threads = threads;
             messages = new String[threads.size()];
             int count = 0;
+            var html = new StringBuilder(128);
             for (int i = 0; i < threads.size(); i++) {
                 var thread = threads.get(i);
                 if (settled(thread)) count++;
@@ -150,7 +151,7 @@ final class Presentation {
                     String path = str(anchor, "path");
                     if (!path.isEmpty()) byPath.computeIfAbsent(path, ignored -> new ArrayList<>(1)).add(i);
                 }
-                var html = new StringBuilder(128);
+                html.setLength(0);
                 appendComment(html, thread, Integer.toString(i), i, reactions);
                 messages[i] = html.toString();
             }
@@ -196,7 +197,7 @@ final class Presentation {
         html.append(" &nbsp; <a href='react/").append(path).append("'>React</a>");
         EmojiPicker.forEachReaction(comment, (code, group) -> {
             html.append(" &nbsp; ");
-            if (EmojiPicker.SHORTCUT.matcher(code).matches()) {
+            if (EmojiPicker.validShortcut(code)) {
                 var reaction = new Reaction(reactions.size(), root, comment, code, group);
                 reactions.add(reaction);
                 html.append(reaction.html());

@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 import static reviews.Pull.*;
 
 final class EmojiPicker extends JOptionPane {
-    static final Pattern SHORTCUT = Pattern.compile("[a-zA-Z0-9_+-]{1,40}");
+    private static final Pattern SHORTCUT = Pattern.compile("[a-zA-Z0-9_+-]{1,40}");
     private static final Map<String, String> GLYPHS = new LinkedHashMap<>();
     static {
         GLYPHS.put("thumbsup", "👍");
@@ -44,6 +44,10 @@ final class EmojiPicker extends JOptionPane {
         GLYPHS.put("laughing", "😆");
         GLYPHS.put("confused", "😕");
         GLYPHS.put("sob", "😭");
+    }
+
+    static boolean validShortcut(String name) {
+        return GLYPHS.containsKey(name) || SHORTCUT.matcher(name).matches();
     }
 
     static String glyph(String name) {
@@ -82,7 +86,7 @@ final class EmojiPicker extends JOptionPane {
         if (comment != null) forEachReaction(comment, (code, group) -> existing.put(code, array(group, "users")));
         GLYPHS.forEach((name, symbol) -> addChoice(name, symbol, existing.remove(name), me));
         existing.forEach((name, users) -> {
-            if (SHORTCUT.matcher(name).matches()) addChoice(name, glyph(name), users, me);
+            if (validShortcut(name)) addChoice(name, glyph(name), users, me);
         });
         setMessage(comment == null ? grid : new Object[]{"Select a reaction to add it. Select yours again to remove it.", grid});
     }
