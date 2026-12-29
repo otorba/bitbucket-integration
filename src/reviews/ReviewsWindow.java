@@ -271,18 +271,18 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 scope = PREFIX + host + "/" + inbox.user() + "/";
                 account = inbox.user() + "   ·   " + host;
                 notice = warning.isEmpty() ? (inbox.jiraFailed() ? "Jira unavailable" : "") : warning;
-                for (var p : inbox.pulls()) {
+                ui.display(inbox.pulls(), retryTicket != 0, (p, old) -> {
                     p.pinned = prefs.getBoolean(scope + "pin." + p.key);
                     String mark = scope + "seen." + p.key;
                     p.reviewed = p.snapshot().equals(prefs.getValue(mark));
                     if (!p.reviewed) prefs.unsetValue(mark);
                     if (alerts && !p.draft && !p.reviewed) {
                         if (urgent(p)) notifyOnce(p, "Due for review", p.due.toString());
-                        if (p.newCommits) notifyOnce(p, "New commits", p.head);
+                        if (p.newCommits || old != null && !old.head.equals(p.head)) notifyOnce(p, "New commits", p.head);
+                        if (old != null && p.comments > old.comments) notifyActivity(p, "New comments");
                         if (p.lastCandidate && "Build passed".equals(p.build)) notifyOnce(p, "Last reviewer", p.head);
                     }
-                }
-                ui.display(inbox.pulls(), retryTicket != 0);
+                });
                 updateTitle();
             }, error -> {
                 busy = false;
@@ -303,11 +303,13 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         }
 
         private void notifyOnce(Pull p, String event, String revision) {
-            if (seen.add(scope + event + p.key + "/" + revision)) {
-                NotificationGroupManager.getInstance().getNotificationGroup("Bitbucket Reviews")
-                    .createNotification(event, org.jsoup.nodes.Entities.escape(p.key + "   " + p.title),
-                        NotificationType.INFORMATION).notify(project);
-            }
+            if (seen.add(scope + event + p.key + "/" + revision)) notifyActivity(p, event);
+        }
+
+        private void notifyActivity(Pull p, String event) {
+            NotificationGroupManager.getInstance().getNotificationGroup("Bitbucket Reviews")
+                .createNotification(event, org.jsoup.nodes.Entities.escape(p.key + "   " + p.title),
+                    NotificationType.INFORMATION).notify(project);
         }
 
         private void select(Pull p) {

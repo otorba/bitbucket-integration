@@ -155,6 +155,25 @@ final class ServerChecks {
             var pushed = client.inbox(changed).pulls();
             assert pushed.getFirst().head.equals("new-tip") && client.cached(pushed.getFirst()) == null;
             assert pushed.getLast() == other;
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                var loads = new ArrayList<Pull>();
+                var panel = new ReviewPanel(loads::add, (action, thread) -> {}, () -> {});
+                panel.display(queue);
+                panel.queue.setSelectedValue(other, false);
+                loads.clear();
+                panel.display(changed);
+                assert loads.isEmpty() : "New comment on another PR restarted the selected review";
+                assert Presentation.flags(changed.getFirst()).contains("New comments") : "No new comment indicator";
+                panel.display(pushed);
+                var flags = Presentation.flags(pushed.getFirst());
+                assert flags.contains("New comments") && flags.contains("New commits") : flags;
+                panel.queue.setSelectedValue(changed.getLast(), false);
+                panel.display(changed);
+                panel.queue.setSelectedValue(changed.getFirst(), false);
+                panel.details(updated.data(), updated.data(), updated.html(), updated.discussion(), null);
+                panel.tabs.setSelectedIndex(2);
+                assert !Presentation.flags(changed.getFirst()).contains("New comments");
+            });
             dashboard = second;
             assert client.inbox(pushed).pulls().equals(List.of(other));
         } finally {

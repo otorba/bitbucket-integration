@@ -9,7 +9,8 @@ final class Pull {
     private static final Pattern ISSUE = Pattern.compile("\\b[A-Z][A-Z0-9]+-\\d+\\b");
     private final long created, updated;
     final long observed = System.nanoTime();
-    private final int comments, totalTasks;
+    final int comments;
+    private final int totalTasks;
     private final boolean assigned;
     record Revision(String me, String key, String sourceProject, String sourceRepo, String head, String base, String reviewed) {}
     final Revision revision;
@@ -21,7 +22,7 @@ final class Pull {
     final List<JsonElement> participants;
     String priority = "", qa = "", build = "", version;
     int priorityRank = Integer.MAX_VALUE;
-    boolean pinned, reviewed;
+    boolean pinned, reviewed, unreadComments, unreadCommits;
     // Owned by the Swing thread. Null means the count has not been loaded yet.
     Integer filesSinceReview;
     static final int COUNT_UNAVAILABLE = -1;

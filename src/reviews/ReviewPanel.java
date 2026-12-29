@@ -193,16 +193,23 @@ final class ReviewPanel extends JPanel {
     void display(List<Pull> pulls) { display(pulls, false); }
 
     void display(List<Pull> pulls, boolean retry) {
-        // Reconnecting clears the inbox before the new server's rows arrive.
-        var counted = new HashMap<String, Pull>();
-        for (var old : this.pulls) {
-            if (old.newCommits && old.filesSinceReview != null && old.filesSinceReview >= 0) counted.put(old.key, old);
-        }
-        if (!counted.isEmpty()) {
-            for (var p : pulls) {
-                var old = counted.get(p.key);
-                if (old != null && p.sameComparison(old)) p.filesSinceReview = old.filesSinceReview;
+        display(pulls, retry, (p, old) -> {});
+    }
+
+    void display(List<Pull> pulls, boolean retry, BiConsumer<Pull, Pull> prepare) {
+        var previous = HashMap.<String, Pull>newHashMap(this.pulls.size());
+        for (var old : this.pulls) previous.put(old.key, old);
+        for (var p : pulls) {
+            var old = previous.get(p.key);
+            if (old == p) continue;
+            if (old != null && !old.me.equals(p.me)) old = null;
+            if (old != null) {
+                if (old.newCommits && old.filesSinceReview != null && old.filesSinceReview >= 0 && p.sameComparison(old))
+                    p.filesSinceReview = old.filesSinceReview;
+                p.unreadComments = old.unreadComments || p.comments > old.comments;
+                p.unreadCommits = old.unreadCommits || !p.head.equals(old.head);
             }
+            prepare.accept(p, old);
         }
         this.pulls = pulls;
         adjusting = true;
@@ -211,7 +218,8 @@ final class ReviewPanel extends JPanel {
         versions.addItem("All versions");
         pulls.stream().map(Pull::version).distinct().sorted().forEach(versions::addItem);
         versions.setSelectedItem(old);
-        render(true);
+        // An incremental check keeps the same Pull instance for every unchanged row.
+        render(active == null);
         // render reselects by PR key. Its asynchronous load may recover only once.
         retrying = retry;
         if (pulls.isEmpty()) views.clear();
@@ -447,7 +455,16 @@ final class ReviewPanel extends JPanel {
     // The full PR and its range share the same overview, commits and discussion.
     private void showSelectedTab() {
         if (selected == null) return;
-        switch (tabs.getSelectedIndex()) {
+        int tab = tabs.getSelectedIndex();
+        if (tab == 2 && active.unreadComments) {
+            active.unreadComments = false;
+            queue.repaint();
+        }
+        if ((tab == 1 || tab == 3) && active.unreadCommits) {
+            active.unreadCommits = false;
+            queue.repaint();
+        }
+        switch (tab) {
             case 0 -> {
                 if (pendingOverview == null) return;
                 description.setText(pendingOverview);

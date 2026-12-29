@@ -57,6 +57,8 @@ final class Presentation {
             flags.add(count == COUNT_UNAVAILABLE ? "Count unavailable" :
                 count == 1 ? "1 file since review" : count + " files since review");
         } else if (p.newCommits) flags.add("Counting files…");
+        if (p.unreadComments) flags.add("New comments");
+        if (p.unreadCommits) flags.add("New commits");
         if (p.pinned) flags.add("Pinned");
         if (p.draft) flags.add("Draft");
         if (p.approved) flags.add("Approved");
