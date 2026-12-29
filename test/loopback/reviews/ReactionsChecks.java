@@ -4,57 +4,116 @@ import java.util.*;
 import static reviews.SwingFixture.*;
 
 final class ReactionsChecks {
+    private record Step(boolean inline, String href, String method, String emoji, String label, boolean rocket) {}
+
+    private static final List<Step> STEPS = List.of(
+        new Step(false, "toggle/0", "DELETE", "thumbsup", "👍 1", true),
+        new Step(true, "toggle/0", "PUT", "thumbsup", "👍 2", true),
+        new Step(false, "toggle/2", "DELETE", "rocket", "👍 2", false));
+
     static void run() throws Exception {
-        try (var site = new Loopback()) {
-            var client = site.api;
-            var p = site.myPull();
-            var review = client.overview(p, 2);
-            var owner = new ReviewPanel[1];
-            var readers = new ArrayList<javax.swing.JEditorPane>();
-            var toggles = new ArrayList<Presentation.Reaction>();
+        whenClickingExistingReaction_requestsOneToggleAndNoPicker();
+        whenTogglingReplyReaction_writesOnceAfterRevalidation();
+        whenApplyingReaction_updatesBothReadersAndHoverLocally();
+    }
+
+    private static final class Conversation {
+        final AuthoredReview review;
+        final List<javax.swing.JEditorPane> readers = new ArrayList<>();
+
+        Conversation(Loopback site, int previousSteps) throws Exception {
+            review = new AuthoredReview(site);
             javax.swing.SwingUtilities.invokeAndWait(() -> {
-                var panel = owner[0] = new ReviewPanel(selected -> {}, (action, thread) -> {
-                    throw new AssertionError("Unexpected " + action);
-                }, () -> {});
-                panel.authored(Map.of(p.key, p), false);
-                panel.openAuthor(p.key);
-                panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
-                panel.addPropertyChangeListener("toggleReaction", e -> toggles.add((Presentation.Reaction) e.getNewValue()));
-                readers.add(panel.discussion.conversation);
-                var inline = (javax.swing.JScrollPane) panel.discussion.inlineThread(review.data(), 0);
-                readers.add((javax.swing.JEditorPane) inline.getViewport().getView());
+                readers.add(review.panel.discussion.conversation);
+                readers.add(review.inline());
             });
-            int before = site.calls.size();
-            for (int step = 0; step < 3; step++) {
-                var source = readers.get(step % 2);
-                String href = step == 2 ? "toggle/2" : "toggle/0";
-                javax.swing.SwingUtilities.invokeAndWait(() -> source.fireHyperlinkUpdate(link(source, href)));
-                assert toggles.size() == 1;
-                var reaction = toggles.removeFirst();
-                int mine = reaction.toggle(client, p);
-                assert site.calls.size() == before + 3 && site.writes.size() == step + 1;
-                before = site.calls.size();
-                assert site.calls.getLast().startsWith(step == 1 ? "PUT " : "DELETE ") && site.calls.getLast().endsWith(
-                    "/comments/18/reactions/" + (step == 2 ? "rocket" : "thumbsup")) : site.calls.getLast();
-                String label = step == 0 ? "👍 1" : "👍 2";
-                boolean last = step == 2;
+            for (int index = 0; index < previousSteps; index++) {
+                var reaction = click(STEPS.get(index));
+                apply(reaction, reaction.toggle(review.client, review.pull));
+            }
+        }
+
+        Presentation.Reaction click(Step step) throws Exception {
+            var reader = step.inline ? readers.getLast() : readers.getFirst();
+            javax.swing.SwingUtilities.invokeAndWait(() -> reader.fireHyperlinkUpdate(link(reader, step.href)));
+            return review.toggles.removeFirst();
+        }
+
+        void apply(Presentation.Reaction reaction, int mine) throws Exception {
+            javax.swing.SwingUtilities.invokeAndWait(() -> review.panel.discussion.reacted(reaction, mine));
+        }
+    }
+
+    private static void whenClickingExistingReaction_requestsOneToggleAndNoPicker() throws Exception {
+        for (int index = 0; index < STEPS.size(); index++) {
+            try (var site = new Loopback()) {
+                // Arrange
+                var step = STEPS.get(index);
+                var conversation = new Conversation(site, index);
+                var review = conversation.review;
+
+                // Act
+                conversation.click(step);
+
+                // Assert
+                assert review.toggles.isEmpty() && review.actions.isEmpty() : step;
+            }
+        }
+    }
+
+    private static void whenTogglingReplyReaction_writesOnceAfterRevalidation() throws Exception {
+        for (int index = 0; index < STEPS.size(); index++) {
+            try (var site = new Loopback()) {
+                // Arrange
+                var step = STEPS.get(index);
+                var conversation = new Conversation(site, index);
+                var review = conversation.review;
+                var reaction = conversation.click(step);
+                int before = site.calls.size();
+
+                // Act
+                reaction.toggle(review.client, review.pull);
+
+                // Assert
+                assert site.calls.size() == before + 3 && site.writes.size() == index + 1 : step;
+                var request = site.calls.getLast();
+                assert request.startsWith(step.method + " ") && request.endsWith("/comments/18/reactions/" + step.emoji) : request;
+            }
+        }
+    }
+
+    private static void whenApplyingReaction_updatesBothReadersAndHoverLocally() throws Exception {
+        for (int index = 0; index < STEPS.size(); index++) {
+            try (var site = new Loopback()) {
+                // Arrange
+                var step = STEPS.get(index);
+                var conversation = new Conversation(site, index);
+                var review = conversation.review;
+                var reaction = conversation.click(step);
+                int mine = reaction.toggle(review.client, review.pull);
+                int before = site.calls.size();
+
+                // Act
+                conversation.apply(reaction, mine);
+
+                // Assert
                 javax.swing.SwingUtilities.invokeAndWait(() -> {
-                    owner[0].discussion.reacted(reaction, mine);
-                    var message = review.discussion().messages[0];
-                    assert message.contains(label) && message.contains("toggle/2") != last : message;
-                    for (var reader : readers) {
+                    var message = review.overview.discussion().messages[0];
+                    assert message.contains(step.label) && message.contains("toggle/2") == step.rocket : message;
+                    for (var reader : conversation.readers) {
                         var doc = reader.getDocument();
                         try {
                             String text = doc.getText(0, doc.getLength());
-                            assert text.contains(label) && text.contains("🚀") != last : text;
+                            assert text.contains(step.label) && text.contains("🚀") == step.rocket : text;
                         } catch (javax.swing.text.BadLocationException e) { throw new AssertionError(e); }
                         hover(reader, "react/0/0");
                         var tip = hover(reader, "toggle/0");
-                        assert tip != null && tip.contains("(you)") == label.endsWith("2") : tip;
+                        assert tip != null && tip.contains("(you)") == step.label.endsWith("2") : tip;
                     }
                 });
+                assert review.actions.isEmpty() && review.toggles.isEmpty() : step;
+                assert review.client.cached(review.pull) == null && site.calls.size() == before : step;
             }
-            assert client.cached(p) == null && site.calls.size() == before;
         }
     }
 }
