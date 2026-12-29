@@ -37,6 +37,7 @@ Keep the queue near one third of the bottom dock. Stack it above the review in a
 * Show **Assigned** and **My PRs** as separate queue tabs with independent search and version selections. Keep assignment filters and sorting in **Assigned**. Reuse the badge snapshot for the same server and identity. Support on-demand loading when the badge is disabled. Preserve unchanged rows and sort unread feedback first.
 * Open Discussion by default with thread locations, nested replies, resolved filtering and local reply drafts. Load only details and activities on a cold open. Share the existing bounded overview cache, separating author and reviewer roles.
 * Load the file list and commit history separately on first use. Check the revision and reuse loaded results within the review cache budget. Support native diffs, local file progress, Markdown preview and inline replies.
+* Offer **Show in diff** on file and line threads anchored to the full PR. Load missing changes on demand without switching away from Discussion. Follow the latest requested thread, cancel the jump on navigation, and reuse the file tree index for subsequent lookups. Keep inline replies attached to the original thread.
 * Recheck identity, open state, authorship, PR key, both revisions and draft status before posting replies. Keep votes, new threads, resolution and the last-review comparison exclusive to assigned reviews.
 
 ## Server profiles
@@ -83,5 +84,6 @@ Offer general comments, file and line comments, replies, blocking tasks, thread 
 6. Display the queue without selecting a PR. Verify visible counts against the comparison, including zero after a target-only merge. Check cancellation, stale results and request counts.
 7. Check review payloads only against the loopback fixture. In a live account, verify the inbox, discussion, Markdown and source diffs read-only.
 8. Switch from **Assigned** to **My PRs** and back. Verify each search and version filter survives. Open an authored PR, read Discussion, inspect Changes and Commits, open a diff and revisit both loaded tabs without fetching the lists again.
+9. From a newly opened authored PR, use **Show in diff** before visiting Changes. Verify the file, side and line, open the inline reply editor and cancel. Check a repeat jump and confirm that navigation during loading abandons the jump.
 
 See the [Bitbucket Data Center REST reference](https://developer.atlassian.com/server/bitbucket/rest/v1002/api-group-pull-requests/) for the PR endpoints.

@@ -24,6 +24,8 @@ Review assigned Bitbucket Data Center PRs and reply to comments on your own PRs 
 
 Choose the **My PRs** tab next to **Assigned** to see your open PRs, including drafts, with unread feedback first. Each tab keeps its own search and version filter. The list shows Bitbucket’s comment and open task counts separately. Select a PR to open **Discussion**, which counts visible threads, including tasks. Choose **Reply** under a thread to respond, then **Save draft** or **Post now**. You can edit and submit saved replies from **My drafts**. Use **Show resolved** for resolved threads.
 
+Choose **Show in diff** under a line or file comment to jump straight to its location, then **Reply** beside the code. The first jump loads the changed file list if needed and fetches only the selected file’s contents. File comments open at the top. General comments, orphaned threads and comments tied to a separate review range stay in **Discussion**.
+
 An orange dot on the Bitbucket Reviews icon means someone else added a comment or reply to one of your open PRs. **New comments on my PRs** takes you directly to the selected discussion in Rider. Viewing the loaded discussion clears that PR’s indicator. **Dismiss all** clears all indicators locally. PRs assigned to you as a reviewer never trigger this dot.
 
 **My PRs** reuses the badge’s dashboard rows, or loads them on demand when the badge is off. **Refresh reviews** updates the current list. Opening an authored PR loads its details and activity, including inline comment locations. **Changes** and **Commits** load separately the first time you open them. Each tab shows its count once loaded. Open a file to see its native diff or preview Markdown. You can reply to existing threads in the diff and track files locally. Voting, starting a new thread, resolving threads and comparing against your last review are available in **Assigned**.
@@ -109,7 +111,7 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.6
+## Scope of 0.6.7
 
 Look for the speech bubble with a checkmark in Rider’s tool window bar to open Bitbucket Reviews.
 
