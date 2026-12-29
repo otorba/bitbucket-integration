@@ -351,7 +351,7 @@ final class Bitbucket implements AutoCloseable {
     record Overview(Details data, String html, Presentation.Discussion discussion, long loaded) {
         long bytes() {
             Pull p = data.pull;
-            long bytes = 2048L + 2L * (html.length() + p.description.length());
+            long bytes = 2048L + 2L * (html.length() + p.description.length()) + 48L * discussion.reactions.size();
             if (data.files != null) bytes += fileBytes(data.files);
             for (var person : p.participants) bytes += jsonBytes(person);
             if (data.commits != null) for (var commit : data.commits) bytes += 64L + 2L * commit.length();

@@ -116,6 +116,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 else if (!account.isEmpty() && !authorUpdate()) refresh();
             });
             ui.addPropertyChangeListener("loadTab", event -> loadAuthorTab((int) event.getNewValue()));
+            ui.addPropertyChangeListener("toggleReaction", event -> toggleReaction((Reaction) event.getNewValue()));
             ui.addHierarchyListener(e -> {
                 if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) visibleAuthorUpdate();
             });
@@ -224,6 +225,26 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 if (ticket != selection) return;
                 ui.comparison(full, prefs.getList(progressKey(full.pull(), false)));
                 ui.showError(error);
+            });
+        }
+
+        private void toggleReaction(Reaction reaction) {
+            if (busy) return;
+            var discussion = ui.discussion;
+            var pull = ui.selected.pull();
+            var client = api;
+            beginRequest();
+            ui.status.setText("Updating reaction…");
+            background(() -> reaction.toggle(client, pull), mine -> {
+                busy = false;
+                if (discussion != ui.discussion) return;
+                ui.reacted(reaction, mine);
+                ui.status.setText(notice);
+            }, error -> {
+                busy = false;
+                if (discussion != ui.discussion) return;
+                ui.showError(error);
+                refresh(ui.status.getText());
             });
         }
 

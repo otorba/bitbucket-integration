@@ -7,9 +7,11 @@ import java.awt.*;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.regex.Pattern;
 import static reviews.Pull.*;
 
 final class EmojiPicker extends JOptionPane {
+    static final Pattern SHORTCUT = Pattern.compile("[a-zA-Z0-9_+-]{1,40}");
     private static final Map<String, String> GLYPHS = new LinkedHashMap<>();
     static {
         GLYPHS.put("thumbsup", "👍");
@@ -59,13 +61,13 @@ final class EmojiPicker extends JOptionPane {
     String code;
     boolean remove;
 
-    static void forEachReaction(JsonObject comment, BiConsumer<String, JsonArray> accept) {
+    static void forEachReaction(JsonObject comment, BiConsumer<String, JsonObject> accept) {
         if (!(comment.get("properties") instanceof JsonObject props) ||
             !(props.get("reactions") instanceof JsonArray reactions)) return;
         for (var item : reactions) {
             var reaction = item.getAsJsonObject();
             var users = array(reaction, "users");
-            if (!users.isEmpty()) accept.accept(str(object(reaction, "emoticon"), "shortcut"), users);
+            if (!users.isEmpty()) accept.accept(str(object(reaction, "emoticon"), "shortcut"), reaction);
         }
     }
 
@@ -77,16 +79,22 @@ final class EmojiPicker extends JOptionPane {
         setMessageType(PLAIN_MESSAGE);
         setOptions(new Object[]{"Cancel"});
         var existing = new LinkedHashMap<String, JsonArray>();
-        if (comment != null) forEachReaction(comment, existing::put);
+        if (comment != null) forEachReaction(comment, (code, group) -> existing.put(code, array(group, "users")));
         GLYPHS.forEach((name, symbol) -> addChoice(name, symbol, existing.remove(name), me));
         existing.forEach((name, users) -> {
-            if (name.matches("[a-zA-Z0-9_+-]{1,40}")) addChoice(name, glyph(name), users, me);
+            if (SHORTCUT.matcher(name).matches()) addChoice(name, glyph(name), users, me);
         });
         setMessage(comment == null ? grid : new Object[]{"Select a reaction to add it. Select yours again to remove it.", grid});
     }
 
+    static int myIndex(JsonArray users, String me) {
+        for (int i = 0; i < users.size(); i++)
+            if (isUser(users.get(i).getAsJsonObject(), me)) return i;
+        return -1;
+    }
+
     private void addChoice(String name, String symbol, JsonArray users, String me) {
-        boolean mine = users != null && users.asList().stream().anyMatch(user -> isUser(user.getAsJsonObject(), me));
+        boolean mine = users != null && myIndex(users, me) >= 0;
         var button = new JToggleButton(users == null ? symbol : symbol + " " + users.size(), mine);
         button.setPreferredSize(JBUI.size(72, 46));
         button.setFont(button.getFont().deriveFont(symbol.startsWith(":") ? 13f : 22f));

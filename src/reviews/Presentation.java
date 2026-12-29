@@ -1,5 +1,6 @@
 package reviews;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor;
 import org.intellij.markdown.html.HtmlGenerator;
@@ -100,10 +101,60 @@ final class Presentation {
         return str(anchor, "path") + (anchor.has("line") ? ":" + str(anchor, "line") : "");
     }
 
+    record Reaction(int index, int root, JsonObject comment, String code, JsonObject group) {
+        JsonArray users() { return group.getAsJsonArray("users"); }
+
+        int toggle(Bitbucket client, Pull pull) throws java.io.IOException, InterruptedException {
+            int mine = EmojiPicker.myIndex(users(), pull.me);
+            client.react(pull, comment, code, mine >= 0);
+            return mine;
+        }
+
+        void apply(String me, int mine) {
+            // A background tab load can still be weighing the original array for the cache.
+            var updated = new JsonArray(users().size() + 1);
+            updated.addAll(users());
+            if (mine >= 0) updated.remove(mine);
+            else {
+                var user = new JsonObject();
+                user.addProperty("name", me);
+                updated.add(user);
+            }
+            group.add("users", updated);
+        }
+
+        String label() {
+            return users().isEmpty() ? "" : EmojiPicker.glyph(code) + " " + users().size();
+        }
+
+        String html() {
+            return users().isEmpty() ? "" : "<a href='toggle/" + index + "' id='reaction-" + index + "'>" + label() + "</a>";
+        }
+
+        String tooltip(String me) {
+            var text = new StringBuilder("<html>");
+            boolean mine = false;
+            for (var entry : users()) {
+                var user = entry.getAsJsonObject();
+                String name = str(user, "displayName");
+                if (name.isBlank()) name = str(user, "name");
+                if (name.isBlank()) name = str(user, "slug");
+                text.append(escape(name));
+                if (isUser(user, me)) {
+                    text.append(" (you)");
+                    mine = true;
+                }
+                text.append("<br>");
+            }
+            return text.append(mine ? "Click to remove your reaction" : "Click to add your reaction").append("</html>").toString();
+        }
+    }
+
     static final class Discussion {
         private final List<JsonObject> threads;
         private final Map<String, List<Integer>> byPath = new HashMap<>();
         final String[] messages;
+        final List<Reaction> reactions = new ArrayList<>();
         final int closed;
 
         Discussion(List<JsonObject> threads) {
@@ -118,7 +169,7 @@ final class Presentation {
                     if (!path.isEmpty()) byPath.computeIfAbsent(path, ignored -> new ArrayList<>(1)).add(i);
                 }
                 var html = new StringBuilder(128);
-                appendComment(html, thread, Integer.toString(i));
+                appendComment(html, thread, Integer.toString(i), i, reactions);
                 messages[i] = html.toString();
             }
             closed = count;
@@ -157,12 +208,18 @@ final class Presentation {
         return html.append("</p>").toString();
     }
 
-    private static void appendComment(StringBuilder html, JsonObject comment, String path) {
+    private static void appendComment(StringBuilder html, JsonObject comment, String path, int root, List<Reaction> reactions) {
         html.append("<p><b>").append(escape(str(object(comment, "author"), "displayName"))).append("</b>");
         if ("BLOCKER".equals(str(comment, "severity"))) html.append(" &nbsp; Task");
         html.append(" &nbsp; <a href='react/").append(path).append("'>React</a>");
-        EmojiPicker.forEachReaction(comment, (code, users) ->
-            html.append(" &nbsp; ").append(escape(EmojiPicker.glyph(code))).append(' ').append(users.size()));
+        EmojiPicker.forEachReaction(comment, (code, group) -> {
+            html.append(" &nbsp; ");
+            if (EmojiPicker.SHORTCUT.matcher(code).matches()) {
+                var reaction = new Reaction(reactions.size(), root, comment, code, group);
+                reactions.add(reaction);
+                html.append(reaction.html());
+            } else html.append(escape(EmojiPicker.glyph(code))).append(' ').append(array(group, "users").size());
+        });
         html.append("</p>");
         String text = str(comment, "text");
         if (Thread.currentThread().isInterrupted()) throw new CancellationException();
@@ -171,7 +228,7 @@ final class Presentation {
         int index = 0;
         for (var reply : array(comment, "comments")) {
             html.append("<blockquote>");
-            appendComment(html, reply.getAsJsonObject(), path + "/" + index++);
+            appendComment(html, reply.getAsJsonObject(), path + "/" + index++, root, reactions);
             html.append("</blockquote>");
         }
     }

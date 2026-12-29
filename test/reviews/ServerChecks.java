@@ -31,9 +31,10 @@ final class ServerChecks {
           "commentAnchor":{"path":"plan.md","line":2},"comment":{"id":17,"version":3,"text":"Question\\n\\n*[:sparkles: Generated note]*","author":{"displayName":"Bob"},
           "comments":[{"id":18,"text":"Yes :robot:","author":{"displayName":"Alice"},
             "properties":{"reactions":[
-              {"emoticon":{"shortcut":"thumbsup","url":"https://invalid.example/icon"},"users":[{"name":"bob"},{"slug":"ALICE"}]},
+              {"emoticon":{"shortcut":"thumbsup","url":"https://invalid.example/icon"},"users":[{"name":"bob","displayName":"Bob <img src=x>"},{"slug":"ALICE"}]},
               {"emoticon":{"shortcut":"heart"},"users":[{"name":"bob"}]},
-              {"emoticon":{"shortcut":"<img src=x>"},"users":[{"name":"bob"}]}]}}]}}]}
+              {"emoticon":{"shortcut":"<img src=x>"},"users":[{"name":"bob"}]},
+              {"emoticon":{"shortcut":"rocket"},"users":[{"name":"alice"}]}]}}]}}]}
         """;
     private volatile byte[] raw;
     private volatile int failAt;
@@ -210,6 +211,18 @@ final class ServerChecks {
         throw new AssertionError("Missing discussion link " + href);
     }
 
+    private static String hover(javax.swing.JEditorPane pane, String href) {
+        pane.setSize(520, 800);
+        var element = link(pane, href).getSourceElement();
+        try {
+            var box = pane.modelToView2D(element.getStartOffset());
+            var move = new java.awt.event.MouseEvent(pane, java.awt.event.MouseEvent.MOUSE_MOVED,
+                System.currentTimeMillis(), 0, (int) box.getX() + 2, (int) box.getCenterY(), 0, false);
+            pane.dispatchEvent(move);
+            return pane.getToolTipText(move);
+        } catch (javax.swing.text.BadLocationException e) { throw new AssertionError(e); }
+    }
+
     private void authorJump(Bitbucket client, Pull p) throws Exception {
         var review = client.overview(p, 2);
         var parent = review.data().threads().getFirst();
@@ -230,6 +243,13 @@ final class ServerChecks {
             panel.addPropertyChangeListener("loadTab", e -> requests.add((Integer) e.getNewValue()));
             panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
             assert requests.isEmpty() && panel.full.files() == null;
+            int before = calls.size();
+            var tip = hover(panel.conversation, "toggle/0");
+            assert tip != null && tip.contains("Bob &lt;img src=x&gt;") && tip.contains("ALICE (you)")
+                && tip.contains("Click to remove") : tip;
+            assert hover(panel.conversation, "react/0/0") == null;
+            assert !message.contains("toggle/3") && !message.contains("ALICE");
+            assert calls.size() == before && actions.isEmpty() && requests.isEmpty();
             panel.conversation.fireHyperlinkUpdate(link(panel.conversation, "react/0/0"));
             assert actions.equals(List.of("react")) && requests.isEmpty();
             actions.clear();
@@ -260,6 +280,12 @@ final class ServerChecks {
             assert actions.equals(List.of("diff", "diff")) && requests.isEmpty();
             var inline = (javax.swing.JScrollPane) panel.inlineThread(changes, 0);
             var reader = (javax.swing.JEditorPane) inline.getViewport().getView();
+            var tip = hover(reader, "toggle/1");
+            assert tip != null && tip.contains("bob") && tip.contains("Click to add") : tip;
+            var toggles = new ArrayList<Object>();
+            panel.addPropertyChangeListener("toggleReaction", e -> toggles.add(e.getNewValue()));
+            reader.fireHyperlinkUpdate(link(reader, "toggle/1"));
+            assert toggles.size() == 1 && actions.size() == 2 : "One click should toggle without a picker";
             assert !reader.getText().contains("Show in diff") && !reader.getText().contains("Resolve");
             assert !reader.getText().contains(":sparkles:") && review.discussion().messages[0].contains("✨")
                 : "Inline comment displayed literal :sparkles: instead of ✨";
@@ -272,6 +298,8 @@ final class ServerChecks {
             panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
             reader.fireHyperlinkUpdate(link(reader, "reply/0"));
             reader.fireHyperlinkUpdate(link(reader, "react/0/0"));
+            reader.fireHyperlinkUpdate(link(reader, "toggle/0"));
+            assert toggles.size() == 1 : "Stale diff toggled a reaction";
             var jump = link(panel.conversation, "diff/0");
             panel.conversation.fireHyperlinkUpdate(jump);
             panel.showError(new IOException("Temporary failure"));
@@ -283,6 +311,57 @@ final class ServerChecks {
         });
     }
 
+    private void toggleReactions(Bitbucket client, Pull p) throws Exception {
+        var review = client.overview(p, 2);
+        var owner = new ReviewPanel[1];
+        var readers = new ArrayList<javax.swing.JEditorPane>();
+        var toggles = new ArrayList<Presentation.Reaction>();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            var panel = owner[0] = new ReviewPanel(selected -> {}, (action, thread) -> {
+                throw new AssertionError("Unexpected " + action);
+            }, () -> {});
+            panel.authored(Map.of(p.key, p), false);
+            panel.openAuthor(p.key);
+            panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
+            panel.addPropertyChangeListener("toggleReaction", e -> toggles.add((Presentation.Reaction) e.getNewValue()));
+            readers.add(panel.conversation);
+            var inline = (javax.swing.JScrollPane) panel.inlineThread(review.data(), 0);
+            readers.add((javax.swing.JEditorPane) inline.getViewport().getView());
+        });
+        int before = calls.size();
+        for (int step = 0; step < 3; step++) {
+            var source = readers.get(step % 2);
+            String href = step == 2 ? "toggle/2" : "toggle/0";
+            javax.swing.SwingUtilities.invokeAndWait(() -> source.fireHyperlinkUpdate(link(source, href)));
+            assert toggles.size() == 1;
+            var reaction = toggles.removeFirst();
+            int mine = reaction.toggle(client, p);
+            assert calls.size() == before + 3 && writes.size() == step + 1;
+            before = calls.size();
+            assert calls.getLast().startsWith(step == 1 ? "PUT " : "DELETE ") && calls.getLast().endsWith(
+                "/comments/18/reactions/" + (step == 2 ? "rocket" : "thumbsup")) : calls.getLast();
+            String label = step == 0 ? "👍 1" : "👍 2";
+            boolean last = step == 2;
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                owner[0].reacted(reaction, mine);
+                var message = review.discussion().messages[0];
+                assert message.contains(label) && message.contains("toggle/2") != last : message;
+                for (var reader : readers) {
+                    var doc = reader.getDocument();
+                    try {
+                        String text = doc.getText(0, doc.getLength());
+                        assert text.contains(label) && text.contains("🚀") != last : text;
+                    } catch (javax.swing.text.BadLocationException e) { throw new AssertionError(e); }
+                    hover(reader, "react/0/0");
+                    var tip = hover(reader, "toggle/0");
+                    assert tip != null && tip.contains("(you)") == label.endsWith("2") : tip;
+                }
+            });
+        }
+        assert client.cached(p) == null && calls.size() == before;
+        writes.clear();
+    }
+
     private void authorDiscussion(String host) throws Exception {
         current = MINE;
         try (var client = new Bitbucket(host, "example")) {
@@ -291,6 +370,7 @@ final class ServerChecks {
             var p = mine.rows().get("DEMO/repo#42");
             assert p.due == null && p.issue.isEmpty() : "Author polling parsed unused review metadata";
             authorJump(client, p);
+            toggleReactions(client, p);
             client.clearCaches();
             authorTabs(client, p, List.of(3, 1));
             client.clearCaches();

@@ -10,6 +10,7 @@ import javax.swing.*;
 import javax.swing.event.*;
 import javax.swing.text.html.*;
 import java.awt.*;
+import java.lang.ref.WeakReference;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -65,6 +66,7 @@ final class ReviewPanel extends JPanel {
     private String otherSearch = "";
     private Object otherVersion = "All versions";
     Discussion discussion;
+    private final Map<Integer, WeakReference<JEditorPane>> inlineReaders = new HashMap<>();
     private String pendingOverview;
     private JsonObject pendingDiff;
     private List<String> pendingChecks;
@@ -425,6 +427,8 @@ final class ReviewPanel extends JPanel {
         pendingChecks = null;
         pendingDiscussion = false;
         discussion = null;
+        inlineReaders.clear();
+        conversation.setToolTipText(null);
         for (var pane : List.of(description, conversation)) {
             if (pane.getDocument().getLength() > 0) pane.setDocument(pane.getEditorKit().createDefaultDocument());
         }
@@ -449,6 +453,7 @@ final class ReviewPanel extends JPanel {
     void details(Details d, Details initial, String html, Discussion discussion, List<String> saved) {
         remember();
         full = d;
+        if (this.discussion != discussion) inlineReaders.clear();
         this.discussion = discussion;
         var p = d.pull();
         build.setText(d.build());
@@ -583,8 +588,21 @@ final class ReviewPanel extends JPanel {
 
     private void bindThreadLinks(JEditorPane pane, Details owner) {
         pane.addHyperlinkListener(e -> {
-            if (e.getEventType() != HyperlinkEvent.EventType.ACTIVATED || selected == null ||
+            if (e.getEventType() == HyperlinkEvent.EventType.EXITED) {
+                pane.setToolTipText(null);
+                return;
+            }
+            if (selected == null ||
                 (owner != null && owner != selected) || e.getSourceElement().getDocument() != pane.getDocument()) return;
+            if (e.getDescription().startsWith("toggle/")) {
+                var reaction = discussion.reactions.get(Integer.parseInt(e.getDescription(), 7, e.getDescription().length(), 10));
+                if (reaction.users().isEmpty()) return;
+                if (e.getEventType() == HyperlinkEvent.EventType.ENTERED)
+                    pane.setToolTipText(reaction.tooltip(selected.pull().me));
+                else firePropertyChange("toggleReaction", null, reaction);
+                return;
+            }
+            if (e.getEventType() != HyperlinkEvent.EventType.ACTIVATED) return;
             String[] link = e.getDescription().split("/");
             var thread = selected.threads().get(Integer.parseInt(link[1]));
             for (int i = 2; i < link.length; i++)
@@ -598,11 +616,34 @@ final class ReviewPanel extends JPanel {
         });
     }
 
+    void reacted(Reaction reaction, int mine) {
+        var old = reaction.html();
+        reaction.apply(selected.pull().me, mine);
+        int root = reaction.root();
+        discussion.messages[root] = discussion.messages[root].replace(old, reaction.html());
+        if (!pendingDiscussion) updateReaction(conversation, reaction);
+        var ref = inlineReaders.get(root);
+        var reader = ref == null ? null : ref.get();
+        if (reader != null) updateReaction(reader, reaction);
+    }
+
+    private static void updateReaction(JEditorPane pane, Reaction reaction) {
+        var doc = (HTMLDocument) pane.getDocument();
+        var link = doc.getElement("reaction-" + reaction.index());
+        if (link == null) return; // Resolved threads may be hidden.
+        pane.setToolTipText(null);
+        try {
+            int start = link.getStartOffset();
+            doc.replace(start, link.getEndOffset() - start, reaction.label(), link.getAttributes());
+        } catch (javax.swing.text.BadLocationException e) { throw new IllegalStateException(e); }
+    }
+
     JComponent inlineThread(Details d, int index) {
         var pane = reader();
         pane.setText("<html><body>" + threadHtml(d.threads().get(index), index, discussion.messages[index], true, d.pull().authored) + "</body></html>");
         pane.setCaretPosition(0);
         bindThreadLinks(pane, d);
+        inlineReaders.put(index, new WeakReference<>(pane));
         var scroll = new JBScrollPane(pane);
         scroll.setBorder(BorderFactory.createCompoundBorder(JBUI.Borders.empty(4, 8),
             BorderFactory.createMatteBorder(0, JBUI.scale(3), 0, 0, ACCENT)));
@@ -627,6 +668,7 @@ final class ReviewPanel extends JPanel {
         }
         int shown = discussion.messages.length - (resolved.isSelected() ? 0 : discussion.closed);
         if (shown == 0) body.add(discussion.messages.length == 0 ? "No discussion yet" : "All threads resolved");
+        conversation.setToolTipText(null);
         conversation.setDocument(conversation.getEditorKit().createDefaultDocument());
         conversation.setText(body.toString());
         conversation.setCaretPosition(0);
