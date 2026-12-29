@@ -117,8 +117,8 @@ final class Presentation {
                     String path = str(anchor, "path");
                     if (!path.isEmpty()) byPath.computeIfAbsent(path, ignored -> new ArrayList<>(1)).add(i);
                 }
-                var html = new StringBuilder();
-                appendComment(html, thread);
+                var html = new StringBuilder(128);
+                appendComment(html, thread, Integer.toString(i));
                 messages[i] = html.toString();
             }
             closed = count;
@@ -157,17 +157,21 @@ final class Presentation {
         return html.append("</p>").toString();
     }
 
-    private static void appendComment(StringBuilder html, JsonObject comment) {
+    private static void appendComment(StringBuilder html, JsonObject comment, String path) {
         html.append("<p><b>").append(escape(str(object(comment, "author"), "displayName"))).append("</b>");
         if ("BLOCKER".equals(str(comment, "severity"))) html.append(" &nbsp; Task");
+        html.append(" &nbsp; <a href='react/").append(path).append("'>React</a>");
+        EmojiPicker.forEachReaction(comment, (code, users) ->
+            html.append(" &nbsp; ").append(escape(EmojiPicker.glyph(code))).append(' ').append(users.size()));
         html.append("</p>");
         String text = str(comment, "text");
         if (Thread.currentThread().isInterrupted()) throw new CancellationException();
         if (WORDS.matcher(text).matches()) html.append("<p>").append(escape(text)).append("</p>");
         else html.append(fragment(text));
+        int index = 0;
         for (var reply : array(comment, "comments")) {
             html.append("<blockquote>");
-            appendComment(html, reply.getAsJsonObject());
+            appendComment(html, reply.getAsJsonObject(), path + "/" + index++);
             html.append("</blockquote>");
         }
     }

@@ -229,7 +229,19 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
 
         private void threadAction(String action, JsonObject thread) {
             if ("reply".equals(action)) compose(thread, null, 0, "");
-            else if ("resolve".equals(action)) {
+            else if ("react".equals(action)) {
+                var current = ui.selected;
+                var p = current.pull();
+                var picker = new EmojiPicker(thread, p.me);
+                picker.choose(owner(), "Reactions to comment #" + str(thread, "id"));
+                if (picker.code == null || current != ui.selected) return;
+                String code = picker.code;
+                boolean remove = picker.remove;
+                String operation = (remove ? "Remove " : "Add ") + EmojiPicker.glyph(code)
+                    + (remove ? " from" : " to") + " comment #" + str(thread, "id");
+                if (confirm(operation, p) && current == ui.selected)
+                    submit(() -> { api.react(p, thread, code, remove); return null; });
+            } else if ("resolve".equals(action)) {
                 var p = ui.selected.pull();
                 if (confirm("Resolve thread #" + str(thread, "id"), p))
                     submit(() -> { api.resolve(p, thread); return null; });

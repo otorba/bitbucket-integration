@@ -1,9 +1,13 @@
 package reviews;
 
+import com.google.gson.*;
+import com.intellij.util.ui.JBUI;
 import javax.swing.*;
 import java.awt.*;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BiConsumer;
+import static reviews.Pull.*;
 
 final class EmojiPicker extends JOptionPane {
     private static final Map<String, String> GLYPHS = new LinkedHashMap<>();
@@ -38,24 +42,56 @@ final class EmojiPicker extends JOptionPane {
         return switch (name) {
             case "+1" -> "👍";
             case "-1" -> "👎";
-            default -> GLYPHS.getOrDefault(name, ":" + name + ":");
+            default -> {
+                var glyph = GLYPHS.get(name);
+                yield glyph == null ? ":" + name + ":" : glyph;
+            }
         };
     }
 
     final JPanel grid = new JPanel(new GridLayout(0, 6, 4, 4));
+    String code;
+    boolean remove;
+
+    static void forEachReaction(JsonObject comment, BiConsumer<String, JsonArray> accept) {
+        if (!(comment.get("properties") instanceof JsonObject props) ||
+            !(props.get("reactions") instanceof JsonArray reactions)) return;
+        for (var item : reactions) {
+            var reaction = item.getAsJsonObject();
+            var users = array(reaction, "users");
+            if (!users.isEmpty()) accept.accept(str(object(reaction, "emoticon"), "shortcut"), users);
+        }
+    }
 
     EmojiPicker() {
+        this(null, null);
+    }
+
+    EmojiPicker(JsonObject comment, String me) {
         setMessageType(PLAIN_MESSAGE);
         setOptions(new Object[]{"Cancel"});
-        GLYPHS.forEach((code, symbol) -> {
-            var button = new JButton(symbol);
-            button.setFont(button.getFont().deriveFont(22f));
-            button.setToolTipText(":" + code + ":");
-            button.getAccessibleContext().setAccessibleName(code);
-            button.addActionListener(e -> setValue(code));
-            grid.add(button);
+        var existing = new LinkedHashMap<String, JsonArray>();
+        if (comment != null) forEachReaction(comment, existing::put);
+        GLYPHS.forEach((name, symbol) -> addChoice(name, symbol, existing.remove(name), me));
+        existing.forEach((name, users) -> {
+            if (name.matches("[a-zA-Z0-9_+-]{1,40}")) addChoice(name, glyph(name), users, me);
         });
-        setMessage(grid);
+        setMessage(comment == null ? grid : new Object[]{"Select a reaction to add it. Select yours again to remove it.", grid});
+    }
+
+    private void addChoice(String name, String symbol, JsonArray users, String me) {
+        boolean mine = users != null && users.asList().stream().anyMatch(user -> isUser(user.getAsJsonObject(), me));
+        var button = new JToggleButton(users == null ? symbol : symbol + " " + users.size(), mine);
+        button.setPreferredSize(JBUI.size(72, 46));
+        button.setFont(button.getFont().deriveFont(symbol.startsWith(":") ? 13f : 22f));
+        button.setToolTipText((mine ? "Remove " : me != null ? "Add " : "Insert ") + ":" + name + ":");
+        button.getAccessibleContext().setAccessibleName(name);
+        button.addActionListener(e -> {
+            code = name;
+            remove = mine;
+            setValue(name);
+        });
+        grid.add(button);
     }
 
     void choose(Component owner, String title) {
@@ -65,7 +101,7 @@ final class EmojiPicker extends JOptionPane {
     }
 
     void insertInto(JTextArea editor) {
-        if (getValue() instanceof String code && GLYPHS.containsKey(code)) editor.replaceSelection(glyph(code));
+        if (code != null) editor.replaceSelection(glyph(code));
         editor.requestFocusInWindow();
     }
 }

@@ -29,7 +29,11 @@ final class ServerChecks {
     private static final String THREAD = """
         {"isLastPage":true,"values":[{"action":"COMMENTED","commentAction":"ADDED",
           "commentAnchor":{"path":"plan.md","line":2},"comment":{"id":17,"version":3,"text":"Question","author":{"displayName":"Bob"},
-          "comments":[{"id":18,"text":"Yes","author":{"displayName":"Alice"}}]}}]}
+          "comments":[{"id":18,"text":"Yes :robot:","author":{"displayName":"Alice"},
+            "properties":{"reactions":[
+              {"emoticon":{"shortcut":"thumbsup","url":"https://invalid.example/icon"},"users":[{"name":"bob"},{"slug":"ALICE"}]},
+              {"emoticon":{"shortcut":"heart"},"users":[{"name":"bob"}]},
+              {"emoticon":{"shortcut":"<img src=x>"},"users":[{"name":"bob"}]}]}}]}}]}
         """;
     private volatile byte[] raw;
     private volatile int failAt;
@@ -209,12 +213,16 @@ final class ServerChecks {
     private void authorJump(Bitbucket client, Pull p) throws Exception {
         var review = client.overview(p, 2);
         var parent = review.data().threads().getFirst();
+        var child = parent.getAsJsonArray("comments").get(0).getAsJsonObject();
+        String message = review.discussion().messages[0];
+        assert message.contains("👍 2") && message.contains("❤️ 1") && message.contains("🤖")
+            && !message.contains("<img") && !message.contains("invalid.example") : message;
         var requests = new ArrayList<Integer>();
         var actions = new ArrayList<String>();
         var owner = new ReviewPanel[1];
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             var panel = owner[0] = new ReviewPanel(selected -> {}, (action, thread) -> {
-                assert thread == parent;
+                assert thread == (action.equals("react") ? child : parent);
                 actions.add(action);
             }, () -> {});
             panel.authored(Map.of(p.key, p), false);
@@ -222,6 +230,9 @@ final class ServerChecks {
             panel.addPropertyChangeListener("loadTab", e -> requests.add((Integer) e.getNewValue()));
             panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
             assert requests.isEmpty() && panel.full.files() == null;
+            panel.conversation.fireHyperlinkUpdate(link(panel.conversation, "react/0/0"));
+            assert actions.equals(List.of("react")) && requests.isEmpty();
+            actions.clear();
             var jump = link(panel.conversation, "diff/0");
             panel.conversation.fireHyperlinkUpdate(jump);
             panel.conversation.fireHyperlinkUpdate(jump);
@@ -250,12 +261,15 @@ final class ServerChecks {
             var inline = (javax.swing.JScrollPane) panel.inlineThread(changes, 0);
             var reader = (javax.swing.JEditorPane) inline.getViewport().getView();
             assert !reader.getText().contains("Show in diff") && !reader.getText().contains("Resolve");
+            reader.fireHyperlinkUpdate(link(reader, "react/0/0"));
+            assert actions.removeLast().equals("react");
             reader.fireHyperlinkUpdate(link(reader, "reply/0"));
             assert actions.equals(List.of("diff", "diff", "reply"));
             panel.queue.clearSelection();
             panel.openAuthor(p.key);
             panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
             reader.fireHyperlinkUpdate(link(reader, "reply/0"));
+            reader.fireHyperlinkUpdate(link(reader, "react/0/0"));
             var jump = link(panel.conversation, "diff/0");
             panel.conversation.fireHyperlinkUpdate(jump);
             panel.showError(new IOException("Temporary failure"));
@@ -1361,6 +1375,18 @@ final class ServerChecks {
                 picker.insertInto(editor);
                 assert editor.getText().equals("Looks good 👍!") : "Emoji insertion failed: " + editor.getText();
                 assert editor.getCaretPosition() == 13;
+                var child = d.threads().getFirst().getAsJsonArray("comments").get(0).getAsJsonObject();
+                for (String code : List.of("thumbsup", "heart")) {
+                    var reactions = new EmojiPicker(child, p.me);
+                    assert reactions.code == null;
+                    for (var item : reactions.grid.getComponents()) {
+                        if (item instanceof javax.swing.AbstractButton b && code.equals(b.getAccessibleContext().getAccessibleName())) {
+                            assert b.isSelected() == code.equals("thumbsup") : "Own reaction not highlighted";
+                            b.doClick(0);
+                        }
+                    }
+                    assert code.equals(reactions.code) && reactions.remove == code.equals("thumbsup");
+                }
                 var loads = new ArrayList<Pull>();
                 var comparisons = new java.util.concurrent.atomic.AtomicInteger();
                 var panel = new ReviewPanel(loads::add, (action, thread) -> clicks.add(action + thread.get("id")),
@@ -1485,6 +1511,8 @@ final class ServerChecks {
                 var reader = (javax.swing.JEditorPane) inline.getViewport().getView();
                 assert reader.getText().contains("Yes") && !reader.getText().contains("Show in diff");
                 var replyEvent = link(reader, "reply/0");
+                reader.fireHyperlinkUpdate(link(reader, "react/0"));
+                assert clicks.removeFirst().equals("react17");
                 reader.fireHyperlinkUpdate(replyEvent);
                 assert clicks.removeFirst().equals("reply17");
                 panel.tabs.setSelectedIndex(2);

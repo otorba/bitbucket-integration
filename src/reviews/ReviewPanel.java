@@ -587,6 +587,8 @@ final class ReviewPanel extends JPanel {
                 (owner != null && owner != selected) || e.getSourceElement().getDocument() != pane.getDocument()) return;
             String[] link = e.getDescription().split("/");
             var thread = selected.threads().get(Integer.parseInt(link[1]));
+            for (int i = 2; i < link.length; i++)
+                thread = thread.getAsJsonArray("comments").get(Integer.parseInt(link[i])).getAsJsonObject();
             if ("diff".equals(link[0]) && selected.files() == null) {
                 // While Changes loads, follow the latest click without restarting the request.
                 boolean loading = pendingDiff != null;

@@ -167,7 +167,8 @@ public class Checks {
             """).getAsJsonObject();
         var message = new Presentation.Discussion(java.util.List.of(comment)).messages[0];
         var feed = Presentation.threadHtml(comment, 0, message, false, false);
-        assert feed.contains("<strong>hello") && !feed.contains("<img") && feed.split("<a ").length == 4 : feed;
+        assert feed.contains("<strong>hello") && !feed.contains("<img") && feed.contains("react/0")
+            && feed.split("<a ").length == 5 : feed;
         var inline = Presentation.threadHtml(comment, 0, message, true, false);
         assert !inline.contains("Show in diff") && inline.contains("File discussion");
         var anchors = new ArrayList<String>();
