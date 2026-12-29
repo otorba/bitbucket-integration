@@ -14,8 +14,9 @@ compile() {
   "$jdk/bin/javac" -encoding UTF-8 -proc:none --release 21 -cp "$sdk/lib/*:$work/classes" "$@"
 }
 compile -d "$work/classes" src/reviews/*.java
-mkdir -p "$work/classes/META-INF"
+mkdir -p "$work/classes/META-INF" "$work/classes/icons"
 cp resources/META-INF/plugin.xml "$work/classes/META-INF/"
+cp resources/icons/*.svg "$work/classes/icons/"
 (cd "$work/classes" && zip -q -r "$work/BitbucketReviews/lib/bitbucket-reviews.jar" .)
 compile -d "$work/tests" test/reviews/*.java
 # Native Rider controls use the same Swing access and JNA dispatch library as the IDE.

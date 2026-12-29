@@ -73,7 +73,23 @@ public class Checks {
         }
     }
 
+    private static void reviewIcon() throws Exception {
+        var xml = javax.xml.parsers.DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder();
+        try (var descriptor = ReviewsWindow.class.getResourceAsStream("/META-INF/plugin.xml")) {
+            var window = xml.parse(descriptor).getElementsByTagName("toolWindow").item(0);
+            var icon = window.getAttributes().getNamedItem("icon").getNodeValue();
+            assert icon.endsWith(".svg") : "Expected a distinct review icon, got " + icon;
+            for (var path : java.util.List.of(icon, icon.replace(".svg", "_dark.svg"))) {
+                try (var svg = ReviewsWindow.class.getResourceAsStream(path)) {
+                    assert svg != null : "Missing packaged icon " + path;
+                    assert xml.parse(svg).getDocumentElement().getTagName().equals("svg") : path;
+                }
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        reviewIcon();
         LocalDate day = LocalDate.of(2026, 12, 28);
         for (String text : new String[]{"**Deadline**\n28.12.26", "2026-12-28", "срок 28 декабря 2026",
                 "Due: December 28, 2026", "```2020-01-01``` 28/12/2026", "01.01.2020\nDeadline: 28-12-26"}) {
