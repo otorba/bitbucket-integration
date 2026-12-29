@@ -134,11 +134,16 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             return scope + (range ? "rangeFiles." : "files.") + p.key;
         }
 
+        private void cancelLoad() {
+            if (loading != null) loading.cancel(true);
+            loading = null;
+        }
+
         private void changeComparison() {
             if (review != null) review.doCancelAction();
             int ticket = ++selection;
             var full = ui.full;
-            loading.cancel(true);
+            cancelLoad();
             if (!ui.since.isSelected()) {
                 ui.comparison(full, prefs.getList(progressKey(full.pull(), false)));
                 ui.status.setText(notice);
@@ -245,7 +250,9 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }, this::failed);
         }
 
-        private void refresh() {
+        private void refresh() { refresh(""); }
+
+        private void refresh(String warning) {
             if (busy) return;
             if (api == null) { configure(); return; }
             busy = true;
@@ -254,7 +261,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 busy = false;
                 scope = PREFIX + host + "/" + inbox.user() + "/";
                 account = inbox.user() + "   ·   " + host;
-                notice = inbox.jiraFailed() ? "Jira unavailable" : "";
+                notice = warning.isEmpty() ? (inbox.jiraFailed() ? "Jira unavailable" : "") : warning;
                 for (var p : inbox.pulls()) {
                     p.pinned = prefs.getBoolean(scope + "pin." + p.key);
                     String mark = scope + "seen." + p.key;
@@ -294,26 +301,38 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             drafts = null;
             int ticket = ++selection;
             if (review != null) review.doCancelAction();
-            if (loading != null) loading.cancel(true);
+            cancelLoad();
             if (p == null) {
                 ui.status.setText(notice);
                 return;
             }
-            ui.status.setText("Loading " + p.key + "…");
             var client = api;
-            record Overview(Details data, String html, Discussion discussion) {}
+            var cached = client.cached(p);
+            if (cached != null) {
+                display(cached);
+                if (client.fresh(cached)) return;
+            }
+            ui.status.setText((cached == null ? "Loading " : "Refreshing ") + p.key + "…");
+            int tab = ui.tabs.getSelectedIndex(), request = fileRequest;
+            boolean navigating = cached == null && EventQueue.getCurrentEvent() instanceof java.awt.event.KeyEvent;
             loading = background(() -> {
-                var d = client.details(p);
-                String source = d.pull().description;
-                String body = markdown(source.isEmpty() ? "No description" : source);
-                return new Overview(d, body, new Discussion(d.threads()));
+                if (navigating) Thread.sleep(80);
+                return client.overview(p, tab);
             }, result -> {
-                if (selection != ticket) return;
-                drafts = new Drafts(prefs, scope, result.data.pull());
-                ui.details(result.data, result.html, result.discussion, prefs.getList(progressKey(p, false)));
-                ui.showDrafts(drafts);
-                ui.status.setText(notice);
-            }, error -> { if (selection == ticket) showError(error); });
+                if (selection == ticket && request == fileRequest) display(result);
+            }, error -> {
+                if (selection != ticket || request != fileRequest) return;
+                if (cached != null) ui.unavailable();
+                showError(error);
+            });
+        }
+
+        private void display(Overview result) {
+            var p = result.data().pull();
+            drafts = new Drafts(prefs, scope, p);
+            ui.details(result.data(), result.html(), result.discussion(), prefs.getList(progressKey(p, false)));
+            ui.showDrafts(drafts);
+            ui.status.setText(notice);
         }
 
         private void vote(String action, String status) {
@@ -421,7 +440,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 busy = false;
                 if (drafts == store) ui.showDrafts(store);
                 showError(error);
-                ui.status.setText("Submission stopped. " + store.size() + " drafts retained. " + ui.status.getText());
+                refresh("Submission stopped. " + store.size() + " drafts retained. " + ui.status.getText());
             });
         }
 
@@ -429,7 +448,10 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             if (busy) return;
             busy = true;
             ui.status.setText("Sending review to Bitbucket…");
-            background(operation, ignored -> { busy = false; refresh(); }, this::failed);
+            background(operation, ignored -> { busy = false; refresh(); }, error -> {
+                failed(error);
+                refresh(ui.status.getText());
+            });
         }
 
         private void view(Change file, boolean preview, int line, boolean left) {
@@ -438,7 +460,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             var client = api;
             ui.status.setText("Loading " + file.path() + "…");
             record Content(FilePair pair, String html) {}
-            loading.cancel(true);
+            cancelLoad();
             loading = background(() -> preview ? new Content(null, markdown(client.preview(details, file)))
                     : new Content(client.file(details, file), ""), result -> {
                 if (ticket != selection || requestId != fileRequest) return;
@@ -532,7 +554,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             @Override protected void dispose() {
                 ui.files.removePropertyChangeListener("fileReviewed", listener);
                 review = null;
-                loading.cancel(true);
+                cancelLoad();
                 fileRequest++;
                 if (details == ui.selected && !busy) ui.status.setText(notice);
                 super.dispose();

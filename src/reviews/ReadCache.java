@@ -37,6 +37,12 @@ final class ReadCache<K, V> {
         used = 0;
     }
 
+    synchronized void invalidate(K key) {
+        pending.remove(key);
+        var old = entries.remove(key);
+        if (old != null) used -= old.bytes;
+    }
+
     synchronized V peek(K key) {
         var entry = entries.get(key);
         return entry == null ? null : entry.value;
@@ -85,6 +91,9 @@ final class ReadCache<K, V> {
                     if (owner) throw new InterruptedException();
                     synchronized (this) { pending.remove(key, task); }
                     continue;
+                }
+                synchronized (this) {
+                    if (pending.get(key) == task) invalidate(key);
                 }
                 if (cause instanceof IOException io) throw io;
                 if (cause instanceof RuntimeException runtime) throw runtime;

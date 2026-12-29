@@ -10,6 +10,8 @@ final class Pull {
     private final long created;
     private final int comments, totalTasks;
     private final boolean assigned;
+    record Revision(String me, String key, String sourceProject, String sourceRepo, String head, String base, String reviewed) {}
+    final Revision revision;
     final String lastReviewed, status, reviewerName, reviewerSlug, sourceProject, sourceRepo;
     final String me, project, repo, source, target, head, base, title, author, description, issue, key;
     final LocalDate due;
@@ -77,6 +79,7 @@ final class Pull {
         reviewerSlug = user == null ? "" : str(user, "slug");
         approved = self != null && approved(self);
         lastReviewed = self == null ? "" : str(self, "lastReviewedCommit");
+        revision = new Revision(me, key, sourceProject, sourceRepo, head, base, lastReviewed);
         newCommits = !lastReviewed.isBlank() && !head.equals(lastReviewed);
         if (!newCommits && !lastReviewed.isBlank()) filesSinceReview = 0;
         lastCandidate = !draft && !approved && reviewers > 1 && yes == reviewers - 1 &&
@@ -88,8 +91,7 @@ final class Pull {
     String version() { return version; }
 
     boolean sameComparison(Pull other) {
-        return key.equals(other.key) && me.equals(other.me) && head.equals(other.head)
-            && base.equals(other.base) && lastReviewed.equals(other.lastReviewed);
+        return revision.equals(other.revision);
     }
 
     String snapshot() { return head + "/" + comments + "/" + totalTasks; }

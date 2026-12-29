@@ -7,6 +7,7 @@ import java.net.*;
 import java.net.http.*;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.Predicate;
@@ -23,6 +24,9 @@ final class Bitbucket implements AutoCloseable {
     private final ReadCache<String, String> bodies = new ReadCache<>(512, 32L << 20,
         (url, text) -> 192L + 2L * (url.length() + text.length()));
     private String account;
+    private final ReadCache<Revision, Overview> reviews = new ReadCache<>(10, 16L << 20, (key, value) -> value.bytes());
+    private final ExecutorService reads = Executors.newFixedThreadPool(3, Thread.ofVirtual().factory());
+    private volatile long refreshed;
 
     Bitbucket(String host, String token) {
         this.host = host;
@@ -39,11 +43,13 @@ final class Bitbucket implements AutoCloseable {
 
     @Override public void close() {
         clearCaches();
+        for (var queued : reads.shutdownNow()) ((Future<?>) queued).cancel(true);
         http.shutdownNow();
     }
 
     void clearCaches() {
         bodies.clear();
+        reviews.clear();
     }
 
     private static String encode(String part) {
@@ -66,8 +72,13 @@ final class Bitbucket implements AutoCloseable {
             (code == 401 || code == 403 ? " — check token and permissions" : " on " + method + " " + path.split("\\?")[0]));
     }
 
-    private void write(String method, String path, JsonObject body) throws IOException, InterruptedException {
-        request(method, path, body, false).body().close();
+    private void write(Pull p, String method, String path, JsonObject body) throws IOException, InterruptedException {
+        try {
+            request(method, path, body, false).body().close();
+        } finally {
+            // Even a lost response may have changed the remote review.
+            reviews.invalidate(p.revision);
+        }
     }
 
     private JsonElement get(String path) throws IOException, InterruptedException {
@@ -128,6 +139,7 @@ final class Bitbucket implements AutoCloseable {
             account = me;
         }
         bodies.limits(512, settings.fileCacheBytes);
+        reviews.limits(settings.cachedReviews, settings.reviewCacheBytes);
         var pulls = new ArrayList<Pull>();
         var keys = new LinkedHashSet<String>();
         pages(API + "/dashboard/pull-requests?state=OPEN&role=REVIEWER", 100, page -> {
@@ -167,6 +179,7 @@ final class Bitbucket implements AutoCloseable {
             }
             p.build = status;
         }
+        refreshed = System.nanoTime();
         return new Inbox(me, pulls, failed);
     }
 
@@ -220,8 +233,100 @@ final class Bitbucket implements AutoCloseable {
                    boolean linearSinceReview) {}
     record FilePair(String before, String after) {}
 
+    record Overview(Details data, String html, Presentation.Discussion discussion, long loaded) {
+        long bytes() {
+            Pull p = data.pull;
+            long bytes = 2048L + 2L * (html.length() + p.description.length()) + fileBytes(data.files);
+            for (var person : p.participants) bytes += jsonBytes(person);
+            for (var commit : data.commits) bytes += 64L + 2L * commit.length();
+            for (int i = 0; i < data.threads.size(); i++)
+                bytes += 256L + jsonBytes(data.threads.get(i)) + 2L * discussion.messages[i].length();
+            return bytes;
+        }
+
+        // Include nested replies and participant metadata without serializing them again.
+        private static long jsonBytes(JsonElement element) {
+            if (element instanceof JsonPrimitive value) return 80L + 2L * value.getAsString().length();
+            long bytes = 128;
+            if (element instanceof JsonObject object) {
+                for (var field : object.entrySet())
+                    bytes += 128L + 2L * field.getKey().length() + jsonBytes(field.getValue());
+            } else if (element instanceof JsonArray array) {
+                for (var item : array) bytes += 8 + jsonBytes(item);
+            }
+            return bytes;
+        }
+    }
+
+    private static long fileBytes(List<Change> files) {
+        long bytes = 512;
+        for (var f : files) bytes += 256L + 2L * (f.path.length() + f.oldPath.length() + f.contentId.length());
+        return bytes;
+    }
+
+    Overview cached(Pull p) {
+        var old = reviews.peek(p.revision);
+        if (old == null) return null;
+        var prior = old.data.pull;
+        return p.draft == prior.draft && p.status.equals(prior.status) && p.sameComparison(prior) ? old : null;
+    }
+
+    boolean fresh(Overview value) {
+        return value.loaded - refreshed >= 0 && System.nanoTime() - value.loaded < TimeUnit.SECONDS.toNanos(30);
+    }
+
+    Overview overview(Pull p, int tab) throws IOException, InterruptedException {
+        var previous = reviews.peek(p.revision);
+        if (previous != null && previous == cached(p) && fresh(previous)) return previous;
+        return reviews.get(p.revision, previous, () -> {
+            long started = System.nanoTime();
+            var d = details(p, previous == null ? null : previous.data, tab);
+            String source = d.pull.description;
+            String html = previous != null && previous.data.pull.description.equals(source) ? previous.html
+                : Presentation.markdown(source.isEmpty() ? "No description" : source);
+            return new Overview(d, html, new Presentation.Discussion(d.threads), started);
+        });
+    }
+
     Details details(Pull p) throws IOException, InterruptedException {
+        return details(p, null, 0);
+    }
+
+    private Details details(Pull p, Details previous, int tab) throws IOException, InterruptedException {
         var current = check(p);
+        boolean reuse = previous != null && current.sameComparison(previous.pull);
+        var commits = reuse ? previous.commits : new ArrayList<String>();
+        var files = reuse ? previous.files : new ArrayList<Change>();
+        var changes = new FutureTask<>(() -> fullChanges(current, files, current.newCommits));
+        var history = new FutureTask<>(() -> commits(current, commits));
+        var discussion = new FutureTask<>(() -> threads(current));
+        var status = new FutureTask<>(() -> build(current));
+        try {
+            // Put work for the visible tab first on the bounded read pool.
+            if (tab == 2) reads.execute(discussion);
+            if (!reuse) {
+                reads.execute(tab == 3 ? history : changes);
+                reads.execute(tab == 3 ? changes : history);
+            }
+            if (tab != 2) reads.execute(discussion);
+            reads.execute(status);
+            String from = reuse ? previous.from : changes.get();
+            boolean linear = reuse ? previous.linearSinceReview : history.get();
+            return new Details(current, from, current.head, files, discussion.get(), commits, status.get(), linear);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof IOException io) throw io;
+            if (e.getCause() instanceof InterruptedException interrupted) throw interrupted;
+            if (e.getCause() instanceof RuntimeException runtime) throw runtime;
+            throw new IOException(e.getCause());
+        } finally {
+            changes.cancel(true);
+            history.cancel(true);
+            discussion.cancel(true);
+            status.cancel(true);
+        }
+    }
+
+    private List<JsonObject> threads(Pull p) throws IOException, InterruptedException {
         String url = API + link(p);
         var threads = new LinkedHashMap<Long, JsonObject>();
         pages(url + "/activities", 100, page -> {
@@ -233,11 +338,7 @@ final class Bitbucket implements AutoCloseable {
                 threads.putIfAbsent(comment.get("id").getAsLong(), comment);
             }
         });
-        var commits = new ArrayList<String>();
-        boolean linear = commits(current, commits);
-        var files = new ArrayList<Change>();
-        String from = fullChanges(current, files, current.newCommits && !linear);
-        return new Details(current, from, current.head, files, new ArrayList<>(threads.values()), commits, build(p), linear);
+        return new ArrayList<>(threads.values());
     }
 
     // With no messages requested, stop as soon as the first-parent chain reaches a review or a merge.
@@ -433,7 +534,7 @@ final class Bitbucket implements AutoCloseable {
         body.addProperty("status", status);
         body.addProperty("lastReviewedCommit", p.head);
         validateWrite(p);
-        write("PUT", API + link(p) + "/participants/" + encode(p.reviewerSlug), body);
+        write(p, "PUT", API + link(p) + "/participants/" + encode(p.reviewerSlug), body);
     }
 
     void comment(Pull p, String text, boolean task, JsonObject parent, Change file, int line, String type)
@@ -444,7 +545,7 @@ final class Bitbucket implements AutoCloseable {
     void comment(Pull p, JsonObject body, Runnable posting) throws IOException, InterruptedException {
         validateWrite(p);
         posting.run();
-        write("POST", API + link(p) + "/comments", body);
+        write(p, "POST", API + link(p) + "/comments", body);
     }
 
     static void message(JsonObject body, String text, boolean task) {
@@ -487,6 +588,6 @@ final class Bitbucket implements AutoCloseable {
         body.addProperty("state", "RESOLVED");
         body.addProperty("threadResolved", true);
         validateWrite(p);
-        write("PUT", API + link(p) + "/comments/" + thread.get("id").getAsLong(), body);
+        write(p, "PUT", API + link(p) + "/comments/" + thread.get("id").getAsLong(), body);
     }
 }

@@ -262,6 +262,11 @@ final class ReviewPanel extends JPanel {
         select.accept(p);
     }
 
+    void unavailable() {
+        clear();
+        empty.setText("Could not verify this review. Refresh to try again.");
+    }
+
     private void clear() {
         selected = full = null;
         since.setSelected(false);

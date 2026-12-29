@@ -121,6 +121,46 @@ final class ServerChecks {
             """.formatted(end == rangeSize, end, values);
     }
 
+    private void revisit(String host) throws Exception {
+        dashboard = REQUEST + "," + REQUEST.replace("42,", "43,");
+        try (var client = new Bitbucket(host, "example")) {
+            var pulls = client.inbox().pulls();
+            int start = calls.size();
+            var first = client.overview(pulls.getFirst(), 0);
+            client.overview(pulls.getLast(), 1);
+            var again = client.overview(pulls.getFirst(), 2);
+            int reads = calls.size() - start;
+            System.out.println("A → B → A detail requests: " + reads);
+            assert reads == 10 : "Returning to the first review made " + (reads - 10) + " extra requests";
+            assert again == first : "Repeated Markdown and discussion preparation";
+            assert client.cached(pulls.getFirst()) == first && client.fresh(first);
+            for (var edit : List.of(REQUEST.replace("head", "new"), REQUEST.replace("target", "other"),
+                    REQUEST.replace("old", "newReview"), REQUEST.replace("UNAPPROVED", "APPROVED"),
+                    REQUEST.replace("fork", "otherFork"))) {
+                assert client.cached(new Pull(JsonParser.parseString(edit).getAsJsonObject(), "alice")) == null;
+            }
+            assert client.cached(new Pull(JsonParser.parseString(REQUEST).getAsJsonObject(), "bob")) == null;
+            var refreshed = client.inbox().pulls().getFirst();
+            assert client.cached(refreshed) == first && !client.fresh(first);
+            start = calls.size();
+            var update = client.overview(refreshed, 0);
+            assert calls.size() - start == 3 : "Refresh should only check the PR, discussion and build";
+            assert first.data().files() == update.data().files() && first.data().commits() == update.data().commits();
+            failAt = 1;
+            try { client.comment(refreshed, "loopback", false, null, null, 0, ""); throw new AssertionError(); }
+            catch (IOException expected) { assert expected.getMessage().contains("503"); }
+            assert client.cached(refreshed) == null : "Uncertain post left stale discussion";
+            assert client.cached(pulls.getLast()) != null : "A write evicted an unrelated PR";
+            client.overview(refreshed, 0);
+            client.comment(refreshed, "loopback", false, null, null, 0, "");
+            assert client.cached(refreshed) == null : "Posted comment left stale discussion";
+        } finally {
+            dashboard = REQUEST;
+            failAt = 0;
+            writes.clear();
+        }
+    }
+
     private void reuseFiles(String host, Bitbucket.Details d) throws Exception {
         try (var client = new Bitbucket(host, "example")) {
             var move = d.files().getFirst();
@@ -171,7 +211,9 @@ final class ServerChecks {
         assert api.preview(d, d.files().getFirst()).equals("after");
         assert api.preview(d, added).equals("# Plan");
         assert api.preview(d, d.files().getLast()).equals("before");
-        assert calls.size() - start == 3 : "Three previews requested " + (calls.size() - start) + " file bodies";
+        // An unrelated build request from the rejected oversized page can still reach the server.
+        long downloads = calls.subList(start, calls.size()).stream().filter(c -> c.contains("/raw/")).count();
+        assert downloads == 3 : "Three previews requested " + downloads + " file bodies";
     }
 
     private void checkCount(Bitbucket api, Pull p, int expected, int requests) throws Exception {
@@ -529,6 +571,7 @@ final class ServerChecks {
             mergedTarget(api, p);
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
+            revisit(host);
             reuseFiles(host, d);
             responseSizes(api, d);
             var counts = new ArrayList<Integer>();
