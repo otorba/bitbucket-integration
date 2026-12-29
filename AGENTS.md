@@ -23,9 +23,25 @@ This Java 21 plugin reviews assigned Bitbucket Data Center PRs across repositori
 
 ## Code map and invariants
 
+Each folder under `src/reviews` is one feature and one Java package. A package may use only the ones listed above it.
+
+| Package | Owns |
+| --- | --- |
+| `model` | `Pull`, `Change`, `Details`, deadline parsing and JSON access. No I/O or Swing. |
+| `ui` | Colors and plain controls shared by features. |
+| `discussion` | Markdown, emoji, reactions, the rendered `Discussion` and its views. |
+| `bitbucket` | HTTP, caching, comparisons, server profiles and the saved token. |
+| `drafts` | Saved drafts, batch submission and the drafts tab. |
+| `queue` | Row text, visible file counts, polling and the author badge. |
+| `diff` | File tree, inline threads and unresolved navigation. |
+| `reviews` | `ReviewsWindow`, `ReviewSession`, `ReviewPanel` and `ReviewDialog`, which connect the features. |
+
+- `build.sh` compiles the packages in this order, so a reverse import fails the build. Add a new package to its `packages` list. When two features need the same code, move it to the earliest package that fits. When a feature needs something from the window, pass a callback.
+- Put new code in the package of its feature and keep members package-private until another package needs them. `reviews` should connect features, so move logic that belongs to one feature out of it.
+- `plugin.xml` names `ReviewsWindow` and `ReviewDiff` by their full class names. Update it when moving either, then run the smoke check.
 - `ReviewSession` owns the connection, refresh timer, background jobs and active review. Return UI updates through `onUi`. Invalidate late responses on selection changes, cancellation and disposal. Scope listeners to the owning panel or viewer.
 - `Bitbucket` coordinates review reads, revision checks, writes and cache invalidation. `BitbucketHttp` owns transport, response limits and pagination. Follow the server’s `nextPageStart`. `ReviewChanges` validates both hashes on every changes page and shares comparison logic across queue counts and opened reviews. `Pull`, `Deadline` and `ServerSettings` handle reviewer state and configuration.
-- `ReviewPanel` owns selection and tab state. `DiscussionView` shares one sanitized `Presentation.Discussion` between the tab and inline threads. `ReviewDialog` owns the modeless diff controls. `ReviewDiff` adds inlays and gutter actions to Rider's viewer. `ChangedFiles` and `CommentNavigation` own file progress and navigation. Compare the authenticated reviewer’s `lastReviewedCommit` with the source head. Keep full and range progress separate. Preserve old paths for renames and translate Rider’s zero-based lines to Bitbucket’s one-based anchors.
+- `ReviewPanel` owns selection and tab state. `DiscussionView` shares one sanitized `Discussion` between the tab and inline threads. `ReviewDialog` owns the modeless diff controls. `ReviewDiff` adds inlays and gutter actions to Rider's viewer. `ChangedFiles` and `CommentNavigation` own file progress and navigation. Compare the authenticated reviewer’s `lastReviewedCommit` with the source head. Keep full and range progress separate. Preserve old paths for renames and translate Rider’s zero-based lines to Bitbucket’s one-based anchors.
 - `Drafts` and `DraftPanel` keep plaintext drafts local to the server, account and PR. Preserve revision and anchor data. Revalidate each write. Batch posts are sequential. Stop on failure, retain unsent drafts and require manual reconciliation of uncertain delivery. Voting and thread resolution are independent actions.
 
 ## UI responsiveness, performance and memory
