@@ -72,7 +72,7 @@ public final class Starter implements ApplicationStarter {
 
     private static void whenRenderingMarkdown_formatsHeading(ClassLoader loader) throws Exception {
         // Arrange
-        var md = loader.loadClass("reviews.Presentation").getDeclaredMethod("markdown", String.class);
+        var md = loader.loadClass("reviews.Markdown").getDeclaredMethod("markdown", String.class);
         md.setAccessible(true);
 
         // Act

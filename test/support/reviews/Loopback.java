@@ -45,7 +45,7 @@ final class Loopback implements AutoCloseable {
         Files.writeString(config, json);
     }
 
-    static Bitbucket.Details details() throws Exception {
+    static Details details() throws Exception {
         try (var site = new Loopback()) {
             return site.api.details(site.assigned());
         }

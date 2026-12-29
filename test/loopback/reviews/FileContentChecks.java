@@ -102,7 +102,7 @@ final class FileContentChecks {
         }
     }
 
-    private static ReviewPanel leaveRange(Bitbucket.Details d, Bitbucket.Details range, Presentation.Discussion discussion) {
+    private static ReviewPanel leaveRange(Details d, Details range, Discussion discussion) {
         var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
         panel.display(List.of(d.pull()));
         panel.queue.setSelectedIndex(0);
@@ -122,7 +122,7 @@ final class FileContentChecks {
             var client = site.api;
             var d = client.details(site.assigned());
             var range = client.sinceReview(d, ignored -> {});
-            var discussion = new Presentation.Discussion(d.threads());
+            var discussion = new Discussion(d.threads());
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 var panel = leaveRange(d, range, discussion);
 
@@ -141,7 +141,7 @@ final class FileContentChecks {
             var client = site.api;
             var d = client.details(site.assigned());
             var range = client.sinceReview(d, ignored -> {});
-            var discussion = new Presentation.Discussion(d.threads());
+            var discussion = new Discussion(d.threads());
             javax.swing.SwingUtilities.invokeAndWait(() -> {
                 var panel = leaveRange(d, range, discussion);
                 panel.details(d, panel.initial(client, d), "", discussion, null);

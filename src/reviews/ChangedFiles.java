@@ -8,8 +8,6 @@ import javax.swing.*;
 import javax.swing.tree.*;
 import java.awt.event.*;
 import java.util.*;
-import reviews.Bitbucket.Details;
-import reviews.ReviewChanges.Change;
 
 final class ChangedFiles extends CheckboxTreeBase {
     final JButton next = new JButton("Next unreviewed");
@@ -103,13 +101,13 @@ final class ChangedFiles extends CheckboxTreeBase {
     }
 
     Change fileForAnchor(JsonObject anchor) {
-        String path = Pull.str(anchor, "path");
+        String path = Json.str(anchor, "path");
         if (renamed != null) {
             var old = renamed.get(path);
-            if (old != null && ReviewDiff.matches(old, anchor)) return old;
+            if (old != null && old.matches(anchor)) return old;
         }
         var node = nodes.get(path);
-        return node != null && ReviewDiff.matches(node.file(), anchor) ? node.file() : null;
+        return node != null && node.file().matches(anchor) ? node.file() : null;
     }
 
     void select(Change file) {
@@ -231,8 +229,8 @@ final class ChangedFiles extends CheckboxTreeBase {
             getThreeStateCheckBox().setVisible(value instanceof Change);
             if (value instanceof Change file) {
                 var color = switch (file.type()) {
-                    case "ADD" -> ReviewPanel.GREEN;
-                    case "DELETE" -> ReviewPanel.RED;
+                    case "ADD" -> Controls.GREEN;
+                    case "DELETE" -> Controls.RED;
                     default -> JBColor.namedColor("Link.activeForeground", new JBColor(0x2359A1, 0x7FB4FF));
                 };
                 text.append(file.path().substring(file.path().lastIndexOf('/') + 1),

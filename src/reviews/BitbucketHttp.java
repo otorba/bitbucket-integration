@@ -9,7 +9,7 @@ import java.time.Duration;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static reviews.Pull.*;
+import static reviews.Json.*;
 
 // The only code that sends HTTP requests. Stream and bound responses before returning them.
 final class BitbucketHttp implements AutoCloseable {

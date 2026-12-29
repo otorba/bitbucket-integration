@@ -2,32 +2,24 @@ package reviews;
 
 import com.google.gson.JsonObject;
 import com.intellij.icons.AllIcons;
-import com.intellij.ui.JBColor;
 import com.intellij.ui.JBSplitter;
 import com.intellij.ui.components.*;
 import com.intellij.util.ui.JBUI;
 import javax.swing.*;
 import javax.swing.event.*;
-import javax.swing.text.html.*;
 import java.awt.*;
-import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.*;
-import reviews.ReviewChanges.Change;
 import static reviews.Bitbucket.*;
+import static reviews.Controls.*;
+import static reviews.Json.*;
 import static reviews.Pull.*;
-import static reviews.Presentation.*;
 
 final class ReviewPanel extends JPanel {
-    static final Color GREEN = new JBColor(0x20733D, 0x89C990), RED = new JBColor(0xAD302D, 0xFF998B);
-    private static final Color AMBER = new JBColor(0x8B5700, 0xEAC07D);
-    private static final Color MUTED = JBColor.namedColor("Label.infoForeground", new JBColor(0x646A73, 0xADB3BD));
-    static final Color ACCENT = new JBColor(0x255FCC, 0x88B4FF);
-
     final JButton pin = new JButton(), review = new JButton("Review ▾") {
         @Override public boolean isDefaultButton() { return true; }
     };
@@ -101,7 +93,7 @@ final class ReviewPanel extends JPanel {
         count.setForeground(MUTED);
         queue.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         queue.getEmptyText().setText("No matching reviews");
-        queue.setCellRenderer(new Card());
+        queue.setCellRenderer(new QueueRow());
         queue.addListSelectionListener(e -> {
             // Rider can keep a single selection adjusting across focus changes.
             if (!adjusting && active != queue.getSelectedValue()) changeSelection();
@@ -455,7 +447,7 @@ final class ReviewPanel extends JPanel {
             case "Build failed" -> RED;
             default -> MUTED;
         });
-        tasks.setText(openTasks(active.tasks));
+        tasks.setText(QueueRow.openTasks(active.tasks));
         reviewers.setText(p.approvals + "/" + p.reviewers + " approved ▾");
         var avatars = new Initials(p.reviewers);
         reviewers.setIcon(avatars);
@@ -597,53 +589,6 @@ final class ReviewPanel extends JPanel {
         restoreScroll(discussion.conversation, 2);
     }
 
-    private static final class Card extends JPanel implements ListCellRenderer<Pull> {
-        final JLabel first = label(""), second = label(""), third = label("");
-        final JLabel id = label(""), deadline = label(""), approvals = label("");
-
-        Card() {
-            super(new GridLayout(3, 1, 0, JBUI.scale(3)));
-            first.setFont(first.getFont().deriveFont(Font.BOLD));
-            add(pair(first, id));
-            add(pair(second, deadline));
-            add(pair(third, approvals));
-        }
-
-        private JPanel pair(JLabel text, JLabel detail) {
-            var line = new JPanel(new BorderLayout(JBUI.scale(5), 0));
-            line.setOpaque(false);
-            line.add(text);
-            line.add(detail, BorderLayout.EAST);
-            return line;
-        }
-
-        public Component getListCellRendererComponent(JList<? extends Pull> list, Pull p, int index, boolean selected, boolean focus) {
-            setBackground(selected ? list.getSelectionBackground() : list.getBackground());
-            setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, JBUI.scale(3), 0, 0, selected ? ACCENT : getBackground()),
-                JBUI.Borders.empty(8, 9, 8, 12)));
-            var color = selected ? list.getSelectionForeground() : list.getForeground();
-            var secondary = selected ? color : MUTED;
-            first.setForeground(color);
-            id.setForeground(secondary);
-            second.setForeground(secondary);
-            approvals.setForeground(secondary);
-            deadline.setForeground(urgent(p) ? (p.due.isBefore(LocalDate.now()) ? RED : AMBER) :
-                p.pending() && LocalDate.now().plusDays(1).equals(p.due) ? AMBER : secondary);
-            third.setForeground(p.filesSinceReview != null && p.filesSinceReview > 0 ? ACCENT :
-                "Tested".equals(p.qa) ? GREEN : secondary);
-            first.setText(p.title);
-            id.setText("#" + p.id);
-            second.setText((p.authored ? p.project : p.author) + "  ·  " + p.repo + " → " + p.version());
-            third.setText(flags(p));
-            deadline.setText(p.authored ? p.age() + "d old" : due(p));
-            approvals.setText(p.approvals + "/" + p.reviewers + " approvals");
-            setToolTipText(p.key + "   " + p.title + "   ·   " + p.age() + "d old" +
-                (p.due == null ? "" : "   ·   Due " + p.due) + "   ·   " + third.getText());
-            return this;
-        }
-    }
-
     private static final class Initials implements Icon {
         private final String[] initials;
         private static final Color[] COLORS = {new Color(0x465984), new Color(0x795682), new Color(0x397464)};
@@ -680,31 +625,6 @@ final class ReviewPanel extends JPanel {
             }
             graphics.dispose();
         }
-    }
-
-    static JLabel label(String value) {
-        var label = new JLabel();
-        label.putClientProperty("html.disable", true);
-        label.setText(value);
-        return label;
-    }
-
-    static JEditorPane reader() {
-        var pane = new JEditorPane();
-        var kit = new HTMLEditorKit();
-        var style = new StyleSheet();
-        style.addStyleSheet(kit.getStyleSheet());
-        style.addRule("body {margin: 0} p, ul, ol, pre {margin: 3px 0 7px} " +
-            "h1, h2, h3, h4 {font-size: 110%; margin: 6px 0 3px} " +
-            "blockquote {margin: 4px 0 4px 16px; padding-left: 8px; border-left: 2px solid #808080} " +
-            "ul, ol {margin-left: 20px} a {color: #" + String.format("%06x", ACCENT.getRGB() & 0xffffff) + "}");
-        kit.setStyleSheet(style);
-        pane.setEditorKit(kit);
-        pane.setEditable(false);
-        pane.setFont(UIManager.getFont("Label.font"));
-        pane.setBorder(JBUI.Borders.empty(6, 12));
-        pane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true);
-        return pane;
     }
 
     private static JPanel withBar(Component center, Component actions) {

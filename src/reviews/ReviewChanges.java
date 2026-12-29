@@ -6,7 +6,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import static reviews.BitbucketHttp.*;
-import static reviews.Pull.*;
+import static reviews.Json.*;
 
 // Keep queue counts and opened comparisons on the same revision and merge rules.
 final class ReviewChanges {
@@ -21,24 +21,6 @@ final class ReviewChanges {
 
     record Range(int count, List<Change> files) {}
 
-    record Change(String type, String path, String oldPath, String since, String until, String contentId, boolean executable) {
-        private static Change read(JsonObject item, String since, String until, boolean compareContent) {
-            String path = str(object(item, "path"), "toString");
-            String old = item.has("srcPath") ? str(object(item, "srcPath"), "toString") : "";
-            return new Change(str(item, "type"), path, old.isEmpty() ? path : old, since, until,
-                compareContent ? str(item, "contentId") : "", compareContent && "true".equals(str(item, "executable")));
-        }
-
-        // A copy introduces a new file without removing its source.
-        private String origin() { return type.equals("MOVE") ? oldPath : path; }
-
-        private boolean sameFile(Change before) {
-            if (type.equals("DELETE") || before.type.equals("DELETE")) return type.equals(before.type);
-            return path.equals(before.path) && !contentId.isEmpty() && contentId.equals(before.contentId)
-                && executable == before.executable;
-        }
-    }
-
     Range compareReviews(Pull p, String base, List<Change> current, boolean queue, IntConsumer progress)
         throws IOException, InterruptedException {
         // Both immutable revisions are in the source repo, including the effective base of a fork PR.
@@ -51,10 +33,10 @@ final class ReviewChanges {
         http.pages(url, 500, page -> {
             for (var item : array(page, "values")) {
                 var old = Change.read(item.getAsJsonObject(), "", p.lastReviewed, true);
-                previous.put(old.path, old);
-                if (old.type.equals("MOVE")) moves.put(old.oldPath, old.path);
-                if (old.type.equals("ADD") && !old.contentId.isEmpty())
-                    additions.merge(old.contentId, old.path, (a, b) -> "");
+                previous.put(old.path(), old);
+                if (old.type().equals("MOVE")) moves.put(old.oldPath(), old.path());
+                if (old.type().equals("ADD") && !old.contentId().isEmpty())
+                    additions.merge(old.contentId(), old.path(), (a, b) -> "");
             }
             progress.accept(previous.size());
         });
@@ -64,33 +46,33 @@ final class ReviewChanges {
         var destinations = new HashMap<String, String>();
         if (!additions.isEmpty()) {
             for (var file : current) {
-                var old = previous.get(file.path);
-                if (old != null) additions.remove(old.contentId, old.path);
-                if (file.type.equals("ADD") && additions.containsKey(file.contentId))
-                    destinations.merge(file.contentId, file.path, (a, b) -> "");
+                var old = previous.get(file.path());
+                if (old != null) additions.remove(old.contentId(), old.path());
+                if (file.type().equals("ADD") && additions.containsKey(file.contentId()))
+                    destinations.merge(file.contentId(), file.path(), (a, b) -> "");
             }
         }
 
         var files = queue && current.size() + previous.size() > QUEUE_FILE_LIMIT ? null : new ArrayList<Change>();
         int count = 0;
         for (var file : current) {
-            var old = previous.remove(file.path);
+            var old = previous.remove(file.path());
             if (old == null) {
                 String origin = file.origin();
                 String key = moves.getOrDefault(origin, origin);
-                if (file.path.equals(destinations.get(file.contentId)))
-                    key = additions.getOrDefault(file.contentId, key);
+                if (file.path().equals(destinations.get(file.contentId())))
+                    key = additions.getOrDefault(file.contentId(), key);
                 old = previous.remove(key);
             }
             if (old != null && file.sameFile(old)) continue;
             count++;
             if (files == null) continue;
-            String type = file.type;
-            String before = file.oldPath;
-            String after = file.path;
+            String type = file.type();
+            String before = file.oldPath();
+            String after = file.path();
             if (old != null) {
-                before = old.path;
-                if (old.type.equals("DELETE")) type = "ADD";
+                before = old.path();
+                if (old.type().equals("DELETE")) type = "ADD";
                 else if (type.equals("DELETE")) after = before;
                 else type = before.equals(after) ? "MODIFY" : "MOVE";
             }
@@ -99,12 +81,12 @@ final class ReviewChanges {
         if (files == null) return new Range(count + previous.size(), null);
         // A reverted change disappears from the current PR but still needs to be reviewed.
         for (var old : previous.values()) {
-            String type = switch (old.type) {
+            String type = switch (old.type()) {
                 case "ADD", "COPY" -> "DELETE";
                 case "DELETE" -> "ADD";
-                default -> old.type;
+                default -> old.type();
             };
-            files.add(new Change(type, old.origin(), old.path, p.lastReviewed, p.head, "", false));
+            files.add(new Change(type, old.origin(), old.path(), p.lastReviewed, p.head, "", false));
         }
         return new Range(files.size(), files);
     }

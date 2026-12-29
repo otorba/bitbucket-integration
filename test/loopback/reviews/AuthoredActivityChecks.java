@@ -148,7 +148,7 @@ final class AuthoredActivityChecks {
             assert repeat.rows() == changed.rows() : "Quiet poll replaced the dashboard";
             var row = repeat.rows().get("DEMO/repo#44");
             assert row.authored && row.description.isEmpty() && row.participants.isEmpty() && !row.pending();
-            assert Presentation.flags(row).contains("4 comments   ·   1 open task") : Presentation.flags(row);
+            assert QueueRow.flags(row).contains("4 comments   ·   1 open task") : QueueRow.flags(row);
         }
     }
 
@@ -164,8 +164,8 @@ final class AuthoredActivityChecks {
             var tasks = client.authored(repeat).rows().get(row.key);
 
             // Assert
-            assert Presentation.flags(tasks).equals("0 comments   ·   2 open tasks") : Presentation.flags(tasks);
-            assert Presentation.flags(row).contains("4 comments   ·   1 open task") : Presentation.flags(row);
+            assert QueueRow.flags(tasks).equals("0 comments   ·   2 open tasks") : QueueRow.flags(tasks);
+            assert QueueRow.flags(row).contains("4 comments   ·   1 open task") : QueueRow.flags(row);
         }
     }
 

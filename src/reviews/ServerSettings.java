@@ -5,7 +5,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 
-import static reviews.Pull.*;
+import static reviews.Json.*;
 
 final class ServerSettings {
     private final String prefix, requiredField, validationField, validationOption;

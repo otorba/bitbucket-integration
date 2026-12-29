@@ -171,7 +171,7 @@ final class AssignedActivityChecks {
 
                 // Assert
                 assert loads.isEmpty() : "New comment on another PR restarted the selected review";
-                assert Presentation.flags(changed.getFirst()).contains("New comments") : "No new comment indicator";
+                assert QueueRow.flags(changed.getFirst()).contains("New comments") : "No new comment indicator";
             });
         }
     }
@@ -196,7 +196,7 @@ final class AssignedActivityChecks {
                 panel.display(pushed);
 
                 // Assert
-                var flags = Presentation.flags(pushed.getFirst());
+                var flags = QueueRow.flags(pushed.getFirst());
                 assert flags.contains("New comments") && flags.contains("New commits") : flags;
             });
         }
@@ -228,7 +228,7 @@ final class AssignedActivityChecks {
                 panel.tabs.setSelectedIndex(2);
 
                 // Assert
-                assert !Presentation.flags(changed.getFirst()).contains("New comments");
+                assert !QueueRow.flags(changed.getFirst()).contains("New comments");
             });
         }
     }

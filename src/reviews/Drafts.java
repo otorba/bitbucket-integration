@@ -4,6 +4,7 @@ import com.google.gson.*;
 import com.intellij.ide.util.PropertiesComponent;
 import java.io.IOException;
 import java.util.*;
+import static reviews.Json.*;
 import static reviews.Pull.*;
 
 final class Drafts {
@@ -15,9 +16,9 @@ final class Drafts {
             if (body.has("parent")) return "Reply to #" + str(object(body, "parent"), "id");
             if (!body.has("anchor")) return "General comment";
             var anchor = object(body, "anchor");
-            String location = (Presentation.location(body) + "  " + str(anchor, "lineType")).strip();
+            String location = (Discussion.location(body) + "  " + str(anchor, "lineType")).strip();
             if (!"RANGE".equals(str(anchor, "diffType"))) return location;
-            return location + "  ·  " + Presentation.range(str(anchor, "fromHash"), str(anchor, "toHash"));
+            return location + "  ·  " + range(str(anchor, "fromHash"), str(anchor, "toHash"));
         }
     }
 

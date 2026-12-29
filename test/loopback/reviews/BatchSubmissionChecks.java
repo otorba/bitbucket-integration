@@ -26,7 +26,7 @@ final class BatchSubmissionChecks {
         whenUncertainDraftIsDiscarded_submitsOnlyUnsentComment();
     }
 
-    private static Drafts prepareReview(Bitbucket.Details d, AppPropertyService storage) {
+    private static Drafts prepareReview(Details d, AppPropertyService storage) {
         var pull = d.pull();
         var drafts = new Drafts(storage, SCOPE, pull);
         drafts.add(Bitbucket.commentBody("Draft one", true, null, d.files().getFirst(), 7, "REMOVED"));

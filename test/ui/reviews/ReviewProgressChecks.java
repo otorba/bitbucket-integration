@@ -18,11 +18,11 @@ final class ReviewProgressChecks {
     private static final class Progress {
         final AssignedReview review = new AssignedReview();
         final ChangedFiles tree = review.panel.files;
-        final ReviewChanges.Change first, second, last;
+        final Change first, second, last;
         final com.intellij.ide.util.AppPropertyService prefs = new com.intellij.ide.util.AppPropertyService();
-        final Bitbucket.Details details;
+        final Details details;
 
-        Progress(Bitbucket.Details details) {
+        Progress(Details details) {
             this.details = details;
             review.changes(details);
             first = details.files().getFirst();
@@ -41,7 +41,7 @@ final class ReviewProgressChecks {
         }
     }
 
-    private static void whenNavigatingUnreviewedFiles_wrapsAtEnd(Bitbucket.Details d) {
+    private static void whenNavigatingUnreviewedFiles_wrapsAtEnd(Details d) {
         for (boolean atEnd : new boolean[]{false, true}) {
             // Arrange
             var p = new Progress(d);
@@ -54,7 +54,7 @@ final class ReviewProgressChecks {
         }
     }
 
-    private static void whenMarkingFileReviewed_skipsItDuringNavigation(Bitbucket.Details d) {
+    private static void whenMarkingFileReviewed_skipsItDuringNavigation(Details d) {
         // Arrange
         var p = new Progress(d);
 
@@ -65,7 +65,7 @@ final class ReviewProgressChecks {
         assert p.tree.reviewed(p.second) && p.tree.nextAfter(p.first) == p.last;
     }
 
-    private static void whenOpeningNextUnreviewed_keepsCurrentFileUnchecked(Bitbucket.Details d) {
+    private static void whenOpeningNextUnreviewed_keepsCurrentFileUnchecked(Details d) {
         // Arrange
         var p = new Progress(d);
         p.tree.setReviewed(p.second, true);
@@ -77,7 +77,7 @@ final class ReviewProgressChecks {
         assert p.review.clicks.equals(java.util.List.of(p.last.path())) && !p.tree.reviewed(p.first);
     }
 
-    private static void whenOnlyCurrentFileRemains_disablesNext(Bitbucket.Details d) {
+    private static void whenOnlyCurrentFileRemains_disablesNext(Details d) {
         // Arrange
         var p = new Progress(d);
         p.tree.setReviewed(p.second, true);
@@ -90,7 +90,7 @@ final class ReviewProgressChecks {
         assert p.tree.nextAfter(p.last) == null && !p.tree.next.isEnabled();
     }
 
-    private static void whenAllFilesAreReviewed_hasNoNextFile(Bitbucket.Details d) {
+    private static void whenAllFilesAreReviewed_hasNoNextFile(Details d) {
         // Arrange
         var p = new Progress(d);
         p.tree.setReviewed(p.second, true);
@@ -104,7 +104,7 @@ final class ReviewProgressChecks {
         assert p.tree.nextAfter(null) == null;
     }
 
-    private static void whenRestoringProgress_replacesUnsavedChecks(Bitbucket.Details d) {
+    private static void whenRestoringProgress_replacesUnsavedChecks(Details d) {
         // Arrange
         var p = new Progress(d);
         var saved = p.saveSecondThenCheckAll();
@@ -116,7 +116,7 @@ final class ReviewProgressChecks {
         assert p.tree.reviewed(p.second) && !p.tree.reviewed(p.first) && !p.tree.reviewed(p.last);
     }
 
-    private static void whenClearingLastCheckbox_persistsEmptyProgress(Bitbucket.Details d) {
+    private static void whenClearingLastCheckbox_persistsEmptyProgress(Details d) {
         // Arrange
         var p = new Progress(d);
         var saved = p.saveSecondThenCheckAll();
@@ -131,11 +131,11 @@ final class ReviewProgressChecks {
         assert !p.tree.reviewed(p.second) : "Last cleared file returned on reload: " + p.tree.progress();
     }
 
-    private static void whenComparisonBaseChanges_ignoresOldProgress(Bitbucket.Details d) {
+    private static void whenComparisonBaseChanges_ignoresOldProgress(Details d) {
         // Arrange
         var p = new Progress(d);
         var saved = p.saveSecondThenCheckAll();
-        var changed = new Bitbucket.Details(p.review.p, "other-base", d.to(), d.files(), d.threads(), d.commits(), d.build(), d.linearSinceReview());
+        var changed = new Details(p.review.p, "other-base", d.to(), d.files(), d.threads(), d.commits(), d.build(), d.linearSinceReview());
 
         // Act
         p.tree.display(changed, saved);

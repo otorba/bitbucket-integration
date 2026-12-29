@@ -282,7 +282,7 @@ final class SwitchingChecks {
                 panel.display(pulls);
                 var model = panel.files.getModel();
                 var current = panel.full;
-                var updated = new Bitbucket.Details(current.pull(), current.from(), current.to(), current.files(),
+                var updated = new Details(current.pull(), current.from(), current.to(), current.files(),
                     current.threads(), current.commits(), "Build failed", current.linearSinceReview());
 
                 // Act

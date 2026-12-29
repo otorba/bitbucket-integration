@@ -100,7 +100,7 @@ final class AuthorBadge {
             while (!owner.isInterrupted()) {
                 try {
                     if (client == null) {
-                        var token = ReviewsWindow.token(server, null);
+                        var token = AccountToken.load(server, null);
                         if (token == null || token.isBlank()) return;
                         client = new Bitbucket(server, token);
                     }

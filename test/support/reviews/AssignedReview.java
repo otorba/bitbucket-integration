@@ -20,13 +20,13 @@ final class AssignedReview {
         panel.display(List.of(p, draft, pinned));
     }
 
-    void open(Bitbucket.Details d) {
+    void open(Details d) {
         panel.search.setText("repo#42");
         panel.queue.setSelectedIndex(0);
-        panel.details(d, d, Presentation.markdown(d.pull().description), new Presentation.Discussion(d.threads()), null);
+        panel.details(d, d, Markdown.markdown(d.pull().description), new Discussion(d.threads()), null);
     }
 
-    void changes(Bitbucket.Details d) {
+    void changes(Details d) {
         open(d);
         panel.tabs.setSelectedIndex(1);
         panel.files.setSelectionRow(1);

@@ -25,16 +25,16 @@ final class LargeDiffChecks {
         });
     }
 
-    private static Bitbucket.Details largeComparison(Bitbucket.Details d) {
-        var files = new ArrayList<ReviewChanges.Change>();
+    private static Details largeComparison(Details d) {
+        var files = new ArrayList<Change>();
         for (int i = 0; i < 9000; i++) {
             String path = "folder-" + (i % 300) + "/file-" + i + ".java";
-            files.add(new ReviewChanges.Change("MODIFY", path, path, d.from(), d.to(), "", false));
+            files.add(new Change("MODIFY", path, path, d.from(), d.to(), "", false));
         }
-        return new Bitbucket.Details(d.pull(), d.from(), d.to(), files, d.threads(), d.commits(), d.build(), d.linearSinceReview());
+        return new Details(d.pull(), d.from(), d.to(), files, d.threads(), d.commits(), d.build(), d.linearSinceReview());
     }
 
-    private static void whenDisplayingLargeDiff_collapsesFoldersAndSelectsFirstFile(Bitbucket.Details range) {
+    private static void whenDisplayingLargeDiff_collapsesFoldersAndSelectsFirstFile(Details range) {
         // Arrange
         var tree = new AssignedReview().panel.files;
         var files = range.files();
@@ -55,13 +55,13 @@ final class LargeDiffChecks {
             tree.getRowCount(), (shown - start) / 1e6, allocated / 1048576.0);
     }
 
-    private static void whenWalkingEntireTree_followsFolderOrderAndWraps(Bitbucket.Details range) {
+    private static void whenWalkingEntireTree_followsFolderOrderAndWraps(Details range) {
         // Arrange
         var tree = new AssignedReview().panel.files;
         var files = range.files();
         tree.display(range, null);
         var current = tree.selectedFile();
-        var visited = new ReviewChanges.Change[files.size()];
+        var visited = new Change[files.size()];
         long start = System.nanoTime();
 
         // Act
@@ -81,7 +81,7 @@ final class LargeDiffChecks {
         System.out.printf(Locale.ROOT, "9,000 files, navigation %.1f ms%n", (end - start) / 1e6);
     }
 
-    private static void whenSelectingLastFile_revealsCollapsedTarget(Bitbucket.Details range) {
+    private static void whenSelectingLastFile_revealsCollapsedTarget(Details range) {
         // Arrange
         var tree = new AssignedReview().panel.files;
         var files = range.files();
@@ -94,7 +94,7 @@ final class LargeDiffChecks {
         assert tree.getMinSelectionRow() >= 0 && tree.selectedFile() == files.getLast();
     }
 
-    private static void whenFirstFileIsReviewed_wrapsToNextFileInFolder(Bitbucket.Details range) {
+    private static void whenFirstFileIsReviewed_wrapsToNextFileInFolder(Details range) {
         // Arrange
         var tree = new AssignedReview().panel.files;
         var files = range.files();
@@ -109,29 +109,29 @@ final class LargeDiffChecks {
         assert next == files.get(300);
     }
 
-    private static final class CountedFiles extends AbstractList<ReviewChanges.Change> {
-        final List<ReviewChanges.Change> files;
-        CountedFiles(List<ReviewChanges.Change> files) { this.files = files; }
+    private static final class CountedFiles extends AbstractList<Change> {
+        final List<Change> files;
+        CountedFiles(List<Change> files) { this.files = files; }
         int reads;
         public int size() { return files.size(); }
-        public ReviewChanges.Change get(int i) { reads++; return files.get(i); }
+        public Change get(int i) { reads++; return files.get(i); }
     }
 
     private static final class Overview {
         final ReviewPanel panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
         final CountedFiles counted;
-        final Bitbucket.Details large;
-        final Presentation.Discussion messages;
+        final Details large;
+        final Discussion messages;
         final List<String> saved;
 
-        Overview(Bitbucket.Details d) {
+        Overview(Details d) {
             panel.display(List.of(d.pull()));
             panel.queue.setSelectedIndex(0);
             var threads = Collections.nCopies(80, d.threads().getFirst());
             counted = new CountedFiles(d.files());
-            large = new Bitbucket.Details(d.pull(), d.from(), d.to(), counted, threads,
+            large = new Details(d.pull(), d.from(), d.to(), counted, threads,
                 Collections.nCopies(1000, "abcd   Author\nMessage"), d.build(), d.linearSinceReview());
-            messages = new Presentation.Discussion(threads);
+            messages = new Discussion(threads);
             saved = List.of(d.from() + ".." + d.to(), d.files().getFirst().path());
         }
 
@@ -145,7 +145,7 @@ final class LargeDiffChecks {
         }
     }
 
-    private static void whenOpeningOverview_defersOtherTabs(Bitbucket.Details range) {
+    private static void whenOpeningOverview_defersOtherTabs(Details range) {
         // Arrange
         var overview = new Overview(range);
         var panel = overview.panel;
@@ -166,7 +166,7 @@ final class LargeDiffChecks {
         assert panel.commits.getDocument().getLength() == 0 && !panel.discussion.conversation.getText().contains("Yes");
     }
 
-    private static void whenOpeningCommits_rendersLazyMessages(Bitbucket.Details range) {
+    private static void whenOpeningCommits_rendersLazyMessages(Details range) {
         // Arrange
         var overview = new Overview(range);
         var panel = overview.panel;
@@ -179,7 +179,7 @@ final class LargeDiffChecks {
         assert panel.commits.getText().contains("Message");
     }
 
-    private static void whenOpeningDiffOutsideChanges_restoresReviewProgress(Bitbucket.Details range) {
+    private static void whenOpeningDiffOutsideChanges_restoresReviewProgress(Details range) {
         // Arrange
         var overview = new Overview(range);
         var panel = overview.panel;
@@ -192,14 +192,14 @@ final class LargeDiffChecks {
         assert panel.files.reviewed(range.files().getFirst());
     }
 
-    private static void whenRepeatedlyJumpingToLastFile_usesIndexedLookup(Bitbucket.Details range) {
+    private static void whenRepeatedlyJumpingToLastFile_usesIndexedLookup(Details range) {
         // Arrange
         var overview = new Overview(range);
         var panel = overview.panel;
         overview.openCommits();
         var files = range.files();
         panel.ensureFiles(); // Open a diff from outside the Changes tab.
-        var anchor = Pull.object(Bitbucket.commentBody("Check", false, null, files.getLast(), 1, "ADDED"), "anchor");
+        var anchor = Json.object(Bitbucket.commentBody("Check", false, null, files.getLast(), 1, "ADDED"), "anchor");
         var initial = panel.fileForAnchor(anchor);
         var counted = overview.counted;
         counted.reads = 0;
@@ -220,7 +220,7 @@ final class LargeDiffChecks {
         assert counted.reads == 0 : "Repeated jumps scanned " + counted.reads + " file entries";
     }
 
-    private static void whenNavigatingUnresolvedThreads_usesTreeOrderWithoutRescanning(Bitbucket.Details range) {
+    private static void whenNavigatingUnresolvedThreads_usesTreeOrderWithoutRescanning(Details range) {
         // Arrange
         var overview = new Overview(range);
         var panel = overview.panel;
@@ -251,7 +251,7 @@ final class LargeDiffChecks {
         // Act
         for (int i = 0; i < 100; i++) {
             nav.next.doClick(0);
-            int id = Pull.number(target[0], "id");
+            int id = Json.number(target[0], "id");
             visited[i] = id;
             nav.opened(files.get(id), target[0]);
         }
@@ -265,13 +265,13 @@ final class LargeDiffChecks {
             assert visited[i] == i / 2 + (i % 2) * 300 : "Lost tree order at " + i;
     }
 
-    private static ReviewPanel jumpFromDiscussion(Bitbucket.Details range) {
+    private static ReviewPanel jumpFromDiscussion(Details range) {
         var overview = new Overview(range);
         var panel = overview.panel;
         overview.openCommits();
         var files = range.files();
         panel.ensureFiles(); // Open a diff from outside the Changes tab.
-        var anchor = Pull.object(Bitbucket.commentBody("Check", false, null, files.getLast(), 1, "ADDED"), "anchor");
+        var anchor = Json.object(Bitbucket.commentBody("Check", false, null, files.getLast(), 1, "ADDED"), "anchor");
         panel.setSize(1386, 340);
         panel.tabs.setSelectedIndex(2);
         layout(panel);
@@ -283,14 +283,14 @@ final class LargeDiffChecks {
         return panel;
     }
 
-    private static ReviewPanel changesTab(Bitbucket.Details range) {
+    private static ReviewPanel changesTab(Details range) {
         var panel = jumpFromDiscussion(range);
         panel.tabs.setSelectedIndex(1);
         layout(panel);
         return panel;
     }
 
-    private static void whenJumpingDuringRefresh_keepsTargetVisible(Bitbucket.Details range) {
+    private static void whenJumpingDuringRefresh_keepsTargetVisible(Details range) {
         // Arrange
         var files = range.files();
         var panel = jumpFromDiscussion(range);
@@ -308,7 +308,7 @@ final class LargeDiffChecks {
         assert visible.y <= bounds.y && visible.getMaxY() >= bounds.getMaxY() : "Jump target " + bounds + " clipped by " + visible;
     }
 
-    private static void whenClearingSelection_releasesLargeModels(Bitbucket.Details range) {
+    private static void whenClearingSelection_releasesLargeModels(Details range) {
         // Arrange
         var panel = changesTab(range);
 
@@ -319,25 +319,25 @@ final class LargeDiffChecks {
         assert panel.files.getRowCount() == 0 && panel.commits.getDocument().getLength() == 0;
     }
 
-    private static void whenNewReviewOpensOnChanges_defersOverview(Bitbucket.Details range, Bitbucket.Details d) {
+    private static void whenNewReviewOpensOnChanges_defersOverview(Details range, Details d) {
         // Arrange
         var panel = changesTab(range);
         panel.queue.clearSelection();
         panel.queue.setSelectedIndex(0);
 
         // Act
-        panel.details(d, d, "<html><body>Next</body></html>", new Presentation.Discussion(d.threads()), null);
+        panel.details(d, d, "<html><body>Next</body></html>", new Discussion(d.threads()), null);
 
         // Assert
         assert !panel.description.getText().contains("Next") && panel.files.selectedFile() == d.files().getFirst();
     }
 
-    private static void whenReturningToOverview_rendersNewReview(Bitbucket.Details range, Bitbucket.Details d) {
+    private static void whenReturningToOverview_rendersNewReview(Details range, Details d) {
         // Arrange
         var panel = changesTab(range);
         panel.queue.clearSelection();
         panel.queue.setSelectedIndex(0);
-        panel.details(d, d, "<html><body>Next</body></html>", new Presentation.Discussion(d.threads()), null);
+        panel.details(d, d, "<html><body>Next</body></html>", new Discussion(d.threads()), null);
 
         // Act
         panel.tabs.setSelectedIndex(0);

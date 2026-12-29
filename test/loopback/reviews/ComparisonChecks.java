@@ -94,17 +94,17 @@ final class ComparisonChecks {
             var d = site.api.details(site.assigned());
             var since = site.api.sinceReview(d, ignored -> {});
             var incremental = since.files().getFirst();
-            var previous = Pull.object(Bitbucket.commentBody("previous", false, null, d.files().getFirst(), 2, "REMOVED"), "anchor");
+            var previous = Json.object(Bitbucket.commentBody("previous", false, null, d.files().getFirst(), 2, "REMOVED"), "anchor");
 
             // Act
             var rangeBody = Bitbucket.commentBody("range", false, null, incremental, 2, "REMOVED");
-            var rangeAnchor = Pull.object(rangeBody, "anchor");
+            var rangeAnchor = Json.object(rangeBody, "anchor");
 
             // Assert
-            assert Pull.str(rangeAnchor, "diffType").equals("RANGE");
-            assert Pull.str(rangeAnchor, "fromHash").equals("old") && Pull.str(rangeAnchor, "toHash").equals("head");
-            assert ReviewDiff.matches(incremental, rangeAnchor) && !ReviewDiff.matches(d.files().getFirst(), rangeAnchor);
-            assert !ReviewDiff.matches(incremental, previous);
+            assert Json.str(rangeAnchor, "diffType").equals("RANGE");
+            assert Json.str(rangeAnchor, "fromHash").equals("old") && Json.str(rangeAnchor, "toHash").equals("head");
+            assert incremental.matches(rangeAnchor) && !d.files().getFirst().matches(rangeAnchor);
+            assert !incremental.matches(previous);
         }
     }
 
@@ -394,7 +394,7 @@ final class ComparisonChecks {
         }
     }
 
-    private static Bitbucket.Details renamedRange(Loopback site) throws Exception {
+    private static Details renamedRange(Loopback site) throws Exception {
         rename(site);
         return site.api.sinceReview(site.api.details(site.assigned()), ignored -> {});
     }
@@ -418,11 +418,11 @@ final class ComparisonChecks {
             var moved = renamedRange(site).files().getFirst();
 
             // Act
-            var anchor = Pull.object(Bitbucket.commentBody("range", false, null, moved, 1, "REMOVED"), "anchor");
+            var anchor = Json.object(Bitbucket.commentBody("range", false, null, moved, 1, "REMOVED"), "anchor");
 
             // Assert
-            assert Pull.str(anchor, "srcPath").equals("old.md") && Pull.str(anchor, "path").equals(moved.path());
-            assert Pull.str(anchor, "fromHash").equals("old") && Pull.str(anchor, "toHash").equals("head");
+            assert Json.str(anchor, "srcPath").equals("old.md") && Json.str(anchor, "path").equals(moved.path());
+            assert Json.str(anchor, "fromHash").equals("old") && Json.str(anchor, "toHash").equals("head");
         }
     }
 }

@@ -7,8 +7,7 @@ import com.intellij.openapi.util.SystemInfo;
 import javax.swing.*;
 import java.util.*;
 import java.util.function.BiConsumer;
-import reviews.ReviewChanges.Change;
-import static reviews.Pull.*;
+import static reviews.Json.*;
 
 final class CommentNavigation extends Box {
     private record Stop(Change file, JsonObject thread, int position, int line) {}
@@ -27,7 +26,7 @@ final class CommentNavigation extends Box {
         super(BoxLayout.X_AXIS);
         this.files = files;
         for (var thread : threads) {
-            if (!(thread.get("anchor") instanceof JsonObject anchor) || Presentation.settled(thread)) continue;
+            if (!(thread.get("anchor") instanceof JsonObject anchor) || Discussion.settled(thread)) continue;
             var file = files.fileForAnchor(anchor);
             if (file != null) stops.add(new Stop(file, thread, files.position(file), number(anchor, "line")));
         }

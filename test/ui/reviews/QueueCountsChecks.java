@@ -5,7 +5,7 @@ import static reviews.ReviewSamples.*;
 
 final class QueueCountsChecks {
     static void run() throws Exception {
-        Bitbucket.Details d, since, firstReview, caughtUp;
+        Details d, since, firstReview, caughtUp;
         try (var site = new Loopback()) {
             var api = site.api;
             var p = site.assigned();
@@ -43,7 +43,7 @@ final class QueueCountsChecks {
         });
     }
 
-    private static AssignedReview loading(Bitbucket.Details d) {
+    private static AssignedReview loading(Details d) {
         var review = new AssignedReview();
         var panel = review.panel;
         review.open(d);
@@ -53,7 +53,7 @@ final class QueueCountsChecks {
         return review;
     }
 
-    private static AssignedReview cancelled(Bitbucket.Details d) {
+    private static AssignedReview cancelled(Details d) {
         var review = loading(d);
         var panel = review.panel;
         panel.tabs.setSelectedIndex(1);
@@ -62,7 +62,7 @@ final class QueueCountsChecks {
         return review;
     }
 
-    private static void whenOpeningChanges_offersComparison(Bitbucket.Details d) {
+    private static void whenOpeningChanges_offersComparison(Details d) {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
@@ -75,7 +75,7 @@ final class QueueCountsChecks {
         assert panel.since.isEnabled() && !panel.since.isSelected();
     }
 
-    private static void whenReturningDuringLoad_keepsCancelAvailable(Bitbucket.Details d) {
+    private static void whenReturningDuringLoad_keepsCancelAvailable(Details d) {
         // Arrange
         var panel = loading(d).panel;
 
@@ -87,7 +87,7 @@ final class QueueCountsChecks {
             : "Cannot cancel comparison while loading: " + panel.comparisonHint.getText();
     }
 
-    private static void whenComparisonReportsProgress_updatesHint(Bitbucket.Details d) {
+    private static void whenComparisonReportsProgress_updatesHint(Details d) {
         // Arrange
         var panel = loading(d).panel;
         panel.tabs.setSelectedIndex(1);
@@ -99,7 +99,7 @@ final class QueueCountsChecks {
         assert panel.comparisonHint.getText().contains("100 files");
     }
 
-    private static void whenCancellingComparison_requestsFullDiff(Bitbucket.Details d) {
+    private static void whenCancellingComparison_requestsFullDiff(Details d) {
         // Arrange
         var review = loading(d);
         var panel = review.panel;
@@ -113,7 +113,7 @@ final class QueueCountsChecks {
         assert !panel.since.isSelected() && review.comparisons.get() == 2;
     }
 
-    private static void whenFullDiffReturns_reenablesDiff(Bitbucket.Details d) {
+    private static void whenFullDiffReturns_reenablesDiff(Details d) {
         // Arrange
         var panel = cancelled(d).panel;
 
@@ -124,7 +124,7 @@ final class QueueCountsChecks {
         assert panel.diff.isEnabled();
     }
 
-    private static void whenRetryingAfterCancellation_requestsRangeAgain(Bitbucket.Details d) {
+    private static void whenRetryingAfterCancellation_requestsRangeAgain(Details d) {
         // Arrange
         var review = cancelled(d);
         var panel = review.panel;
@@ -137,7 +137,7 @@ final class QueueCountsChecks {
         assert review.comparisons.get() == 3;
     }
 
-    private static void whenRangeLoads_selectsOnlyChangedFile(Bitbucket.Details d, Bitbucket.Details since) {
+    private static void whenRangeLoads_selectsOnlyChangedFile(Details d, Details since) {
         // Arrange
         var review = cancelled(d);
         var panel = review.panel;
@@ -154,7 +154,7 @@ final class QueueCountsChecks {
         assert panel.comparisonHint.getText().contains("old");
     }
 
-    private static void whenRangeLoads_updatesQueueCountAndTooltip(Bitbucket.Details d, Bitbucket.Details since) {
+    private static void whenRangeLoads_updatesQueueCountAndTooltip(Details d, Details since) {
         // Arrange
         var review = cancelled(d);
         var panel = review.panel;
@@ -168,11 +168,11 @@ final class QueueCountsChecks {
         var card = (javax.swing.JComponent) panel.queue.getCellRenderer()
             .getListCellRendererComponent(panel.queue, review.p, 0, false, false);
         assert card.getToolTipText().contains("1 file since review") : "Queue lost the comparison count: " + card.getToolTipText();
-        assert Presentation.flags(review.p).startsWith("1 file since review");
-        assert Presentation.flags(review.pinned).startsWith("Counting files");
+        assert QueueRow.flags(review.p).startsWith("1 file since review");
+        assert QueueRow.flags(review.pinned).startsWith("Counting files");
     }
 
-    private static void whenReturningToFullDiff_restoresNavigation(Bitbucket.Details d, Bitbucket.Details since) {
+    private static void whenReturningToFullDiff_restoresNavigation(Details d, Details since) {
         // Arrange
         var review = cancelled(d);
         var panel = review.panel;
@@ -187,8 +187,8 @@ final class QueueCountsChecks {
         assert !panel.since.isSelected() && panel.selected == d && panel.files.next.isEnabled();
     }
 
-    private static void whenReviewBaselineIsMissingOrCurrent_explainsDisabledComparison(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details firstReview, Bitbucket.Details caughtUp) {
-        record Case(Bitbucket.Details details, String hint, boolean reviewed) {}
+    private static void whenReviewBaselineIsMissingOrCurrent_explainsDisabledComparison(Details d, Details since, Details firstReview, Details caughtUp) {
+        record Case(Details details, String hint, boolean reviewed) {}
         for (var row : List.of(new Case(firstReview, "No previous", false), new Case(caughtUp, "No changes", true))) {
             // Arrange
             var review = cancelled(d);
@@ -199,16 +199,16 @@ final class QueueCountsChecks {
             panel.comparison(d, null);
 
             // Act
-            panel.details(row.details, row.details, "", new Presentation.Discussion(row.details.threads()), null);
+            panel.details(row.details, row.details, "", new Discussion(row.details.threads()), null);
 
             // Assert
             assert !panel.since.isEnabled() && panel.comparisonHint.getText().contains(row.hint) : row.hint;
-            var flags = Presentation.flags(row.details.pull());
+            var flags = QueueRow.flags(row.details.pull());
             assert row.reviewed ? flags.startsWith("0 files since review") : !flags.contains("since review") : flags;
         }
     }
 
-    private static AssignedReview refreshed(Bitbucket.Details d, Bitbucket.Details since, Pull approved) {
+    private static AssignedReview refreshed(Details d, Details since, Pull approved) {
         var review = cancelled(d);
         var panel = review.panel;
         panel.comparison(d, null);
@@ -220,7 +220,7 @@ final class QueueCountsChecks {
         return review;
     }
 
-    private static void whenFilteringNewCommitsAfterRefresh_preservesMatchingCount(Bitbucket.Details d, Bitbucket.Details since) {
+    private static void whenFilteringNewCommitsAfterRefresh_preservesMatchingCount(Details d, Details since) {
         // Arrange
         var approved = samplePull(REQUEST.replace("UNAPPROVED", "APPROVED"));
         var panel = refreshed(d, since, approved).panel;
@@ -230,7 +230,7 @@ final class QueueCountsChecks {
 
         // Assert
         assert panel.queue.getModel().getSize() == 2 && panel.queue.getModel().getElementAt(1) == approved;
-        assert Presentation.flags(approved).startsWith("1 file since review") : "Refresh discarded a matching count";
+        assert QueueRow.flags(approved).startsWith("1 file since review") : "Refresh discarded a matching count";
     }
 
     private static final class Counts {
@@ -241,7 +241,7 @@ final class QueueCountsChecks {
         final List<java.util.concurrent.FutureTask<Void>> tasks = new ArrayList<>();
         final QueueCounts loader;
 
-        Counts(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+        Counts(Details d, Details since, Details first, Details caughtUp) {
             var approved = samplePull(REQUEST.replace("UNAPPROVED", "APPROVED"));
             var review = refreshed(d, since, approved);
             panel = review.panel;
@@ -296,7 +296,7 @@ final class QueueCountsChecks {
         }
     }
 
-    private static void whenVisibleRowsOverlap_requestsOnlyUncachedVisiblePull(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenVisibleRowsOverlap_requestsOnlyUncachedVisiblePull(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         counts.loader.visibleRows(0, 3);
@@ -308,7 +308,7 @@ final class QueueCountsChecks {
         assert counts.requests.equals(List.of(counts.pinned)) : "Expected a single visible, uncached PR, got " + counts.requests.size();
     }
 
-    private static void whenVisibleCountCompletes_skipsOffscreenRows(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenVisibleCountCompletes_skipsOffscreenRows(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         counts.loader.visibleRows(0, 3);
@@ -318,11 +318,11 @@ final class QueueCountsChecks {
         counts.callbacks.getFirst().accept(0);
 
         // Assert
-        assert Presentation.flags(counts.pinned).startsWith("0 files since review");
+        assert QueueRow.flags(counts.pinned).startsWith("0 files since review");
         assert counts.requests.size() == 1 : "Fetched an offscreen PR";
     }
 
-    private static void whenDraftScrollsIntoView_requestsItsCount(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenDraftScrollsIntoView_requestsItsCount(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         counts.countPinned();
@@ -334,7 +334,7 @@ final class QueueCountsChecks {
         assert counts.requests.equals(List.of(counts.pinned, counts.draft));
     }
 
-    private static void whenQueueHides_cancelsPendingCount(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenQueueHides_cancelsPendingCount(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         counts.countPinned();
@@ -347,7 +347,7 @@ final class QueueCountsChecks {
         assert counts.tasks.getLast().isCancelled() : "Hidden queue kept the count request running";
     }
 
-    private static void whenOldRequestFinishes_ignoresObsoleteCount(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenOldRequestFinishes_ignoresObsoleteCount(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         counts.showDraftAgain();
@@ -359,7 +359,7 @@ final class QueueCountsChecks {
         assert counts.draft.filesSinceReview == null : "Late result replaced a new count";
     }
 
-    private static void whenCountFails_showsUnavailable(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenCountFails_showsUnavailable(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         counts.showDraftAgain();
@@ -369,10 +369,10 @@ final class QueueCountsChecks {
         counts.callbacks.getLast().accept(Pull.COUNT_UNAVAILABLE);
 
         // Assert
-        assert Presentation.flags(counts.draft).startsWith("Count unavailable");
+        assert QueueRow.flags(counts.draft).startsWith("Count unavailable");
     }
 
-    private static void whenUnavailableCountStaysVisible_avoidsRetryLoop(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenUnavailableCountStaysVisible_avoidsRetryLoop(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         counts.failDraftCount();
@@ -384,7 +384,7 @@ final class QueueCountsChecks {
         assert counts.requests.size() == 3 : "Continuously retried failed counts";
     }
 
-    private static void whenSourceHeadChanges_requestsFreshCount(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenSourceHeadChanges_requestsFreshCount(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         counts.failDraftCount();
@@ -399,7 +399,7 @@ final class QueueCountsChecks {
         assert counts.requests.getLast() == next : "Reused a stale count for a new revision";
     }
 
-    private static void whenNewHeadCountArrives_showsNewValue(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenNewHeadCountArrives_showsNewValue(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         var next = counts.countNewHead();
@@ -408,10 +408,10 @@ final class QueueCountsChecks {
         counts.callbacks.getLast().accept(7);
 
         // Assert
-        assert Presentation.flags(next).startsWith("7 files since review");
+        assert QueueRow.flags(next).startsWith("7 files since review");
     }
 
-    private static void whenLastReviewChanges_requestsFreshCount(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenLastReviewChanges_requestsFreshCount(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         counts.countNewHead();
@@ -426,7 +426,7 @@ final class QueueCountsChecks {
         assert counts.requests.getLast() == revised : "Reused the count after the user reviewed again";
     }
 
-    private static void whenQueueIsDisposed_cancelsPendingRequest(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenQueueIsDisposed_cancelsPendingRequest(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         counts.reviewAgain();
@@ -438,7 +438,7 @@ final class QueueCountsChecks {
         assert counts.tasks.getLast().isCancelled();
     }
 
-    private static void whenRequestFinishesAfterDisposal_ignoresCount(Bitbucket.Details d, Bitbucket.Details since, Bitbucket.Details first, Bitbucket.Details caughtUp) {
+    private static void whenRequestFinishesAfterDisposal_ignoresCount(Details d, Details since, Details first, Details caughtUp) {
         // Arrange
         var counts = new Counts(d, since, first, caughtUp);
         var revised = counts.reviewAgain();

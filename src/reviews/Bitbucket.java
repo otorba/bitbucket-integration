@@ -9,6 +9,7 @@ import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 import static reviews.BitbucketHttp.*;
 import static reviews.ReviewChanges.*;
+import static reviews.Json.*;
 import static reviews.Pull.*;
 
 final class Bitbucket implements AutoCloseable {
@@ -240,20 +241,17 @@ final class Bitbucket implements AutoCloseable {
         return current;
     }
 
-    // Authored PRs leave files and commits null until requested. Empty lists are loaded results.
-    record Details(Pull pull, String from, String to, List<Change> files, List<JsonObject> threads, List<String> commits, String build,
-                   boolean linearSinceReview) {}
     record FilePair(String before, String after) {}
 
-    record Overview(Details data, String html, Presentation.Discussion discussion, long loaded) {
+    record Overview(Details data, String html, Discussion discussion, long loaded) {
         long bytes() {
-            Pull p = data.pull;
+            Pull p = data.pull();
             long bytes = 2048L + 2L * (html.length() + p.description.length()) + 48L * discussion.reactions.size();
-            if (data.files != null) bytes += fileBytes(data.files);
+            if (data.files() != null) bytes += fileBytes(data.files());
             for (var person : p.participants) bytes += jsonBytes(person);
-            if (data.commits != null) for (var commit : data.commits) bytes += 64L + 2L * commit.length();
-            for (int i = 0; i < data.threads.size(); i++)
-                bytes += 256L + jsonBytes(data.threads.get(i)) + 2L * discussion.messages[i].length();
+            if (data.commits() != null) for (var commit : data.commits()) bytes += 64L + 2L * commit.length();
+            for (int i = 0; i < data.threads().size(); i++)
+                bytes += 256L + jsonBytes(data.threads().get(i)) + 2L * discussion.messages[i].length();
             return bytes;
         }
 
@@ -280,7 +278,7 @@ final class Bitbucket implements AutoCloseable {
     Overview cached(Pull p) {
         var old = reviews.peek(p.revision);
         if (old == null) return null;
-        var prior = old.data.pull;
+        var prior = old.data.pull();
         return p.draft == prior.draft && p.status.equals(prior.status) && p.sameComparison(prior) ? old : null;
     }
 
@@ -294,10 +292,10 @@ final class Bitbucket implements AutoCloseable {
         return reviews.get(p.revision, previous, () -> {
             long started = System.nanoTime();
             var d = details(p, previous == null ? null : previous.data, tab);
-            String source = d.pull.description;
-            String html = previous != null && previous.data.pull.description.equals(source) ? previous.html
-                : Presentation.markdown(source.isEmpty() ? "No description" : source);
-            return new Overview(d, html, new Presentation.Discussion(d.threads), started);
+            String source = d.pull().description;
+            String html = previous != null && previous.data.pull().description.equals(source) ? previous.html
+                : Markdown.markdown(source.isEmpty() ? "No description" : source);
+            return new Overview(d, html, new Discussion(d.threads()), started);
         });
     }
 
@@ -306,10 +304,10 @@ final class Bitbucket implements AutoCloseable {
     }
 
     Details authorTab(Details d, int tab) throws IOException, InterruptedException {
-        var p = check(d.pull);
-        var files = d.files;
-        var messages = d.commits;
-        String from = d.from;
+        var p = check(d.pull());
+        var files = d.files();
+        var messages = d.commits();
+        String from = d.from();
         if (tab == 1) {
             files = new ArrayList<>();
             from = changes.fullChanges(p, files, false);
@@ -317,7 +315,7 @@ final class Bitbucket implements AutoCloseable {
             messages = new ArrayList<>();
             commits(p, messages);
         }
-        var result = new Details(d.pull, from, d.to, files, d.threads, messages, d.build, false);
+        var result = new Details(d.pull(), from, d.to(), files, d.threads(), messages, d.build(), false);
         var old = reviews.peek(p.revision);
         if (old != null && old.data == d)
             reviews.replace(p.revision, old, new Overview(result, old.html, old.discussion, old.loaded));
@@ -326,12 +324,12 @@ final class Bitbucket implements AutoCloseable {
 
     private Details details(Pull p, Details previous, int tab) throws IOException, InterruptedException {
         var current = check(p);
-        boolean reuse = previous != null && current.sameComparison(previous.pull);
+        boolean reuse = previous != null && current.sameComparison(previous.pull());
         if (current.authored)
-            return new Details(current, reuse ? previous.from : "", current.head, reuse ? previous.files : null,
-                threads(current), reuse ? previous.commits : null, "", false);
-        var commits = reuse ? previous.commits : new ArrayList<String>();
-        var files = reuse ? previous.files : new ArrayList<Change>();
+            return new Details(current, reuse ? previous.from() : "", current.head, reuse ? previous.files() : null,
+                threads(current), reuse ? previous.commits() : null, "", false);
+        var commits = reuse ? previous.commits() : new ArrayList<String>();
+        var files = reuse ? previous.files() : new ArrayList<Change>();
         var fileLoad = new FutureTask<>(() -> changes.fullChanges(current, files, current.newCommits));
         var history = new FutureTask<>(() -> commits(current, commits));
         var discussion = new FutureTask<>(() -> threads(current));
@@ -345,8 +343,8 @@ final class Bitbucket implements AutoCloseable {
             }
             if (tab != 2) reads.execute(discussion);
             reads.execute(status);
-            String from = reuse ? previous.from : fileLoad.get();
-            boolean linear = reuse ? previous.linearSinceReview : history.get();
+            String from = reuse ? previous.from() : fileLoad.get();
+            boolean linear = reuse ? previous.linearSinceReview() : history.get();
             return new Details(current, from, current.head, files, discussion.get(), commits, status.get(), linear);
         } catch (ExecutionException e) {
             if (e.getCause() instanceof IOException io) throw io;
@@ -402,37 +400,37 @@ final class Bitbucket implements AutoCloseable {
     int countSinceReview(Pull p) throws IOException, InterruptedException {
         return ranges.get(p.revision, () -> {
             var review = cached(p);
-            if (review != null ? review.data.linearSinceReview : commits(p, null))
+            if (review != null ? review.data.linearSinceReview() : commits(p, null))
                 return changes.rangeFiles(p, true, ignored -> {});
-            var current = review != null ? review.data.files : new ArrayList<Change>();
-            String base = review != null ? review.data.from : changes.fullChanges(p, current, true);
+            var current = review != null ? review.data.files() : new ArrayList<Change>();
+            String base = review != null ? review.data.from() : changes.fullChanges(p, current, true);
             return changes.compareReviews(p, base, current, true, ignored -> {});
         }).count();
     }
 
     Details cachedRange(Details full) {
-        var range = ranges.peek(full.pull.revision);
+        var range = ranges.peek(full.pull().revision);
         return range == null || range.files() == null ? null : comparison(full, range);
     }
 
     private Details comparison(Details full, Range range) {
-        var p = full.pull;
-        return new Details(p, p.lastReviewed, p.head, range.files(), full.threads, full.commits, full.build,
-            full.linearSinceReview);
+        var p = full.pull();
+        return new Details(p, p.lastReviewed, p.head, range.files(), full.threads(), full.commits(), full.build(),
+            full.linearSinceReview());
     }
 
     Details sinceReview(Details full, IntConsumer progress) throws IOException, InterruptedException {
         Range range = null;
         do {
             // A concurrent queue load may return just the count for a large PR.
-            range = ranges.get(full.pull.revision, range, () -> {
-                var current = check(full.pull);
+            range = ranges.get(full.pull().revision, range, () -> {
+                var current = check(full.pull());
                 if (current.lastReviewed.isBlank()) throw new IllegalStateException("No previous Bitbucket review recorded.");
-                if (!current.lastReviewed.equals(full.pull.lastReviewed))
+                if (!current.lastReviewed.equals(full.pull().lastReviewed))
                     throw new IllegalStateException("Your last review changed. Refresh first.");
                 if (!current.newCommits) return new Range(0, List.of());
-                if (full.linearSinceReview) return changes.rangeFiles(current, false, progress);
-                return changes.compareReviews(current, full.from, full.files, false, progress);
+                if (full.linearSinceReview()) return changes.rangeFiles(current, false, progress);
+                return changes.compareReviews(current, full.from(), full.files(), false, progress);
             });
         } while (range.files() == null);
         return comparison(full, range);
@@ -451,7 +449,7 @@ final class Bitbucket implements AutoCloseable {
         boolean source = !before || !change.since().isEmpty();
         String path = before ? change.oldPath() : change.path();
         String name = Arrays.stream(path.split("/")).map(BitbucketHttp::encode).collect(Collectors.joining("/"));
-        String url = API + repository(d.pull, source) + "/raw/" + name + "?at=" + encode(before ? d.from : d.to);
+        String url = API + repository(d.pull(), source) + "/raw/" + name + "?at=" + encode(before ? d.from() : d.to());
         return bodies.get(url, () -> http.readFile(url));
     }
 
@@ -523,6 +521,13 @@ final class Bitbucket implements AutoCloseable {
         validateWrite(p);
         write(p, remove ? "DELETE" : "PUT", "/rest/comment-likes/latest" + link(p) + "/comments/"
             + comment.get("id").getAsLong() + "/reactions/" + encode(code), null);
+    }
+
+    // Returns the index of the removed reaction, or a negative value after adding one.
+    int toggle(Pull p, Reaction reaction) throws IOException, InterruptedException {
+        int mine = Reaction.indexOf(reaction.users(), p.me);
+        react(p, reaction.comment(), reaction.code(), mine >= 0);
+        return mine;
     }
 
     void resolve(Pull p, JsonObject thread) throws IOException, InterruptedException {

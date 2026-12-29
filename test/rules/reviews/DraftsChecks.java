@@ -57,7 +57,7 @@ final class DraftsChecks {
             bean.getCurrentThreadAllocatedBytes() - startBytes);
     }
 
-    private static Drafts saveDrafts(com.intellij.ide.util.AppPropertyService storage, Bitbucket.Details d) {
+    private static Drafts saveDrafts(com.intellij.ide.util.AppPropertyService storage, Details d) {
         var p = d.pull();
         var drafts = new Drafts(storage, "server/alice/", p);
         drafts.add(Bitbucket.commentBody("Draft one", true, null, d.files().getFirst(), 7, "REMOVED"));
@@ -65,7 +65,7 @@ final class DraftsChecks {
         return drafts;
     }
 
-    private static void whenReopeningReview_preservesTaskAnchorAndEmojiReply(Bitbucket.Details d) throws Exception {
+    private static void whenReopeningReview_preservesTaskAnchorAndEmojiReply(Details d) throws Exception {
         // Arrange
         var storage = new com.intellij.ide.util.AppPropertyService();
         var p = d.pull();
@@ -82,7 +82,7 @@ final class DraftsChecks {
         assert reopened.entries().getLast().text().equals("Reply 👍🏽 🚀") && reopened.preview().contains("👍🏽 🚀");
     }
 
-    private static void whenAccountOrReviewDiffers_hidesDrafts(Bitbucket.Details d) throws Exception {
+    private static void whenAccountOrReviewDiffers_hidesDrafts(Details d) throws Exception {
         record Case(String scope, Pull pull) {}
         var other = samplePull(REQUEST.replace("42,", "75,"));
         for (var row : List.of(new Case("server/bob/", d.pull()), new Case("server/alice/", other))) {
@@ -98,7 +98,7 @@ final class DraftsChecks {
         }
     }
 
-    private static void whenEditingTask_preservesTargetAndUpdatesText(Bitbucket.Details d) throws Exception {
+    private static void whenEditingTask_preservesTargetAndUpdatesText(Details d) throws Exception {
         // Arrange
         var storage = new com.intellij.ide.util.AppPropertyService();
         var p = d.pull();
@@ -114,7 +114,7 @@ final class DraftsChecks {
         assert edited.text().equals("Updated") && !edited.task() && edited.target().equals(firstDraft.target());
     }
 
-    private static void whenRemovingReply_keepsOnlyEditedTask(Bitbucket.Details d) throws Exception {
+    private static void whenRemovingReply_keepsOnlyEditedTask(Details d) throws Exception {
         // Arrange
         var storage = new com.intellij.ide.util.AppPropertyService();
         var p = d.pull();
@@ -130,7 +130,7 @@ final class DraftsChecks {
         assert new Drafts(storage, "server/alice/", p).entries().equals(List.of(edited));
     }
 
-    private static void whenWindowHasOlderDrafts_rejectsRemoval(Bitbucket.Details d) throws Exception {
+    private static void whenWindowHasOlderDrafts_rejectsRemoval(Details d) throws Exception {
         // Arrange
         var storage = new com.intellij.ide.util.AppPropertyService();
         var p = d.pull();
@@ -147,7 +147,7 @@ final class DraftsChecks {
     }
 
     private static Drafts rangeComment(com.intellij.ide.util.AppPropertyService storage, Pull p) {
-        var incremental = new ReviewChanges.Change("MOVE", "doc/new #1.md", "old.md", "old", "head", "", false);
+        var incremental = new Change("MOVE", "doc/new #1.md", "old.md", "old", "head", "", false);
         var rangeBody = Bitbucket.commentBody("range", false, null, incremental, 2, "REMOVED");
         var rangeDrafts = new Drafts(storage, "other/alice/", p);
         rangeDrafts.add(rangeBody);

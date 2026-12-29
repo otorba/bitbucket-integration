@@ -20,7 +20,7 @@ final class DiscussionChecks {
         });
     }
 
-    private static AssignedReview opened(Bitbucket.Details d) {
+    private static AssignedReview opened(Details d) {
         var review = new AssignedReview();
         var panel = review.panel;
         review.open(d);
@@ -30,20 +30,20 @@ final class DiscussionChecks {
         return review;
     }
 
-    private static javax.swing.JEditorPane reader(ReviewPanel panel, Bitbucket.Details d) {
+    private static javax.swing.JEditorPane reader(ReviewPanel panel, Details d) {
         var inline = (javax.swing.JScrollPane) panel.discussion.inlineThread(d, 0);
         return (javax.swing.JEditorPane) inline.getViewport().getView();
     }
 
-    private static void resolve(ReviewPanel panel, Bitbucket.Details original) {
+    private static void resolve(ReviewPanel panel, Details original) {
         var closed = original.threads().getFirst().deepCopy();
         closed.addProperty("threadResolved", true);
-        var d = new Bitbucket.Details(original.pull(), original.from(), original.to(), original.files(),
+        var d = new Details(original.pull(), original.from(), original.to(), original.files(),
             List.of(closed), original.commits(), original.build(), original.linearSinceReview());
-        panel.details(d, d, Presentation.markdown(d.pull().description), new Presentation.Discussion(d.threads()), null);
+        panel.details(d, d, Markdown.markdown(d.pull().description), new Discussion(d.threads()), null);
     }
 
-    private static void whenReadingInline_showsReplyWithoutDiffLink(Bitbucket.Details d) {
+    private static void whenReadingInline_showsReplyWithoutDiffLink(Details d) {
         // Arrange
         var review = opened(d);
         var panel = review.panel;
@@ -55,7 +55,7 @@ final class DiscussionChecks {
         assert reader.getText().contains("Yes") && !reader.getText().contains("Show in diff");
     }
 
-    private static void whenActivatingInlineLink_targetsRootComment(Bitbucket.Details d) {
+    private static void whenActivatingInlineLink_targetsRootComment(Details d) {
         record Case(String href, String action) {}
         for (var row : List.of(new Case("react/0", "react17"), new Case("reply/0", "reply17"))) {
             // Arrange
@@ -72,7 +72,7 @@ final class DiscussionChecks {
         }
     }
 
-    private static void whenFollowingDiffLink_opensComment(Bitbucket.Details d) {
+    private static void whenFollowingDiffLink_opensComment(Details d) {
         // Arrange
         var review = opened(d);
         var panel = review.panel;
@@ -86,7 +86,7 @@ final class DiscussionChecks {
         assert review.clicks.equals(List.of("diff17")) : review.clicks;
     }
 
-    private static void whenThreadWasResolved_ignoresOldDiffLink(Bitbucket.Details d) {
+    private static void whenThreadWasResolved_ignoresOldDiffLink(Details d) {
         // Arrange
         var review = opened(d);
         var panel = review.panel;
@@ -102,7 +102,7 @@ final class DiscussionChecks {
         assert review.clicks.equals(List.of("diff17"));
     }
 
-    private static void whenShowingResolvedThreads_hidesResolveAction(Bitbucket.Details d) {
+    private static void whenShowingResolvedThreads_hidesResolveAction(Details d) {
         // Arrange
         var review = opened(d);
         var panel = review.panel;
@@ -116,7 +116,7 @@ final class DiscussionChecks {
         assert panel.discussion.conversation.getText().contains("Yes") && !panel.discussion.conversation.getText().contains("resolve/");
     }
 
-    private static void whenHidingResolvedThreads_showsEmptyConversation(Bitbucket.Details d) {
+    private static void whenHidingResolvedThreads_showsEmptyConversation(Details d) {
         // Arrange
         var review = opened(d);
         var panel = review.panel;
@@ -131,7 +131,7 @@ final class DiscussionChecks {
         assert panel.discussion.conversation.getText().contains("All threads resolved") && !panel.discussion.conversation.getText().contains("href=");
     }
 
-    private static void whenSelectionIsAdjusting_clearsPreviousActionsAndDrafts(Bitbucket.Details d) {
+    private static void whenSelectionIsAdjusting_clearsPreviousActionsAndDrafts(Details d) {
         // Arrange
         var review = opened(d);
         var panel = review.panel;
@@ -153,7 +153,7 @@ final class DiscussionChecks {
         assert panel.drafts.preview.getText().isEmpty() && !panel.drafts.edit.isEnabled();
     }
 
-    private static void whenSelectionChanges_ignoresOldInlineReply(Bitbucket.Details d) {
+    private static void whenSelectionChanges_ignoresOldInlineReply(Details d) {
         // Arrange
         var review = opened(d);
         var panel = review.panel;
@@ -175,7 +175,7 @@ final class DiscussionChecks {
         assert review.clicks.equals(List.of("diff17"));
     }
 
-    private static void whenSelectionSettles_loadsNewReviewOnce(Bitbucket.Details d) {
+    private static void whenSelectionSettles_loadsNewReviewOnce(Details d) {
         // Arrange
         var review = opened(d);
         var panel = review.panel;
@@ -195,7 +195,7 @@ final class DiscussionChecks {
         assert review.loads.equals(List.of(review.pinned));
     }
 
-    private static void whenFilterRemovesSelection_disablesReviewActions(Bitbucket.Details d) {
+    private static void whenFilterRemovesSelection_disablesReviewActions(Details d) {
         // Arrange
         var review = opened(d);
         var panel = review.panel;

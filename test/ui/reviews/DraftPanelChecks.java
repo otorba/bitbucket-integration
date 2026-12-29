@@ -15,14 +15,14 @@ final class DraftPanelChecks {
         });
     }
 
-    private static Drafts savedDraft(Bitbucket.Details details) {
+    private static Drafts savedDraft(Details details) {
         var storage = new AppPropertyService();
         var drafts = new Drafts(storage, "server/alice/", details.pull());
         drafts.add(Bitbucket.commentBody("Updated", false, null, details.files().getFirst(), 7, "REMOVED"));
         return new Drafts(storage, "server/alice/", details.pull());
     }
 
-    private static void whenReviewOpens_showsEmptyDraftQueue(Bitbucket.Details details) {
+    private static void whenReviewOpens_showsEmptyDraftQueue(Details details) {
         // Arrange
         var review = new AssignedReview();
 
@@ -33,7 +33,7 @@ final class DraftPanelChecks {
         assert review.panel.tabs.indexOfTab("My drafts (0)") >= 0;
     }
 
-    private static void whenDraftsRefresh_rendersPreviewOncePerUpdate(Bitbucket.Details details) {
+    private static void whenDraftsRefresh_rendersPreviewOncePerUpdate(Details details) {
         for (int updates : new int[]{1, 2}) {
             // Arrange
             var review = new AssignedReview();
@@ -54,7 +54,7 @@ final class DraftPanelChecks {
         }
     }
 
-    private static void whenDraftsReopen_selectsDraftAndEnablesActions(Bitbucket.Details details) {
+    private static void whenDraftsReopen_selectsDraftAndEnablesActions(Details details) {
         // Arrange
         var review = new AssignedReview();
         review.open(details);

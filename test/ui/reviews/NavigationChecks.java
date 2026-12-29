@@ -60,7 +60,7 @@ final class NavigationChecks {
         return keys;
     }
 
-    private static List<JsonObject> threads(Bitbucket.Details d) {
+    private static List<JsonObject> threads(Details d) {
         var moved = d.files().getFirst();
         var added = d.files().get(1);
         var threads = new ArrayList<JsonObject>();
@@ -77,14 +77,14 @@ final class NavigationChecks {
         threads.get(0).addProperty("threadResolved", true);
         threads.get(1).addProperty("state", "RESOLVED");
         threads.get(2).remove("anchor");
-        Pull.object(threads.get(4), "anchor").addProperty("orphaned", true);
-        Pull.object(threads.get(6), "anchor").addProperty("path", "elsewhere.md");
-        Pull.object(threads.get(9), "anchor").addProperty("path", moved.oldPath());
+        Json.object(threads.get(4), "anchor").addProperty("orphaned", true);
+        Json.object(threads.get(6), "anchor").addProperty("path", "elsewhere.md");
+        Json.object(threads.get(9), "anchor").addProperty("path", moved.oldPath());
         var stale = threads.get(3).deepCopy();
         stale.addProperty("id", 10);
-        Pull.object(stale, "anchor").addProperty("diffType", "RANGE");
-        Pull.object(stale, "anchor").addProperty("fromHash", "previous");
-        Pull.object(stale, "anchor").addProperty("toHash", "other");
+        Json.object(stale, "anchor").addProperty("diffType", "RANGE");
+        Json.object(stale, "anchor").addProperty("fromHash", "previous");
+        Json.object(stale, "anchor").addProperty("toHash", "other");
         threads.add(stale);
         return threads;
     }
@@ -94,22 +94,22 @@ final class NavigationChecks {
         final ChangedFiles tree = review.panel.files;
         final List<JsonObject> threads;
         final List<Integer> jumps = new ArrayList<>();
-        final List<ReviewChanges.Change> targets = new ArrayList<>();
+        final List<Change> targets = new ArrayList<>();
         final CommentNavigation nav;
         final DiffBody body = new DiffBody();
 
-        Diff(Bitbucket.Details d) {
+        Diff(Details d) {
             review.changes(d);
             threads = threads(d);
             nav = new CommentNavigation(tree, threads, (file, thread) -> {
                 targets.add(file);
-                jumps.add(Pull.number(thread, "id"));
+                jumps.add(Json.number(thread, "id"));
             });
         }
 
         void open(int index) {
             var current = threads.get(index);
-            nav.opened(tree.fileForAnchor(Pull.object(current, "anchor")), current);
+            nav.opened(tree.fileForAnchor(Json.object(current, "anchor")), current);
         }
 
         void bind() {
@@ -117,7 +117,7 @@ final class NavigationChecks {
         }
     }
 
-    private static void whenOpeningFile_nextStartsWithFileComment(Bitbucket.Details d) {
+    private static void whenOpeningFile_nextStartsWithFileComment(Details d) {
         // Arrange
         var diff = new Diff(d);
         diff.nav.opened(d.files().get(1), null);
@@ -130,7 +130,7 @@ final class NavigationChecks {
         assert diff.targets.equals(List.of(d.files().get(1)));
     }
 
-    private static void whenJumpIsPending_ignoresRepeatedClick(Bitbucket.Details d) {
+    private static void whenJumpIsPending_ignoresRepeatedClick(Details d) {
         // Arrange
         var diff = new Diff(d);
         diff.nav.opened(d.files().get(1), null);
@@ -143,7 +143,7 @@ final class NavigationChecks {
         assert diff.jumps.equals(List.of(3)) : diff.jumps;
     }
 
-    private static void whenPendingJumpIsCancelled_retriesSameThread(Bitbucket.Details d) {
+    private static void whenPendingJumpIsCancelled_retriesSameThread(Details d) {
         // Arrange
         var diff = new Diff(d);
         diff.nav.opened(d.files().get(1), null);
@@ -158,7 +158,7 @@ final class NavigationChecks {
         assert diff.jumps.equals(List.of(3, 3)) : diff.jumps;
     }
 
-    private static void whenCyclingUnresolvedComments_followsFileLineAndThreadOrder(Bitbucket.Details d) {
+    private static void whenCyclingUnresolvedComments_followsFileLineAndThreadOrder(Details d) {
         record Case(boolean forward, List<Integer> expected) {}
         for (var row : List.of(new Case(true, List.of(5, 8, 7, 9, 3)), new Case(false, List.of(9, 7, 8, 5, 3)))) {
             // Arrange
@@ -176,12 +176,12 @@ final class NavigationChecks {
             assert diff.jumps.equals(row.expected) : row + " got " + diff.jumps;
             for (int i = 0; i < row.expected.size(); i++) {
                 var thread = diff.threads.get(row.expected.get(i));
-                assert diff.targets.get(i) == diff.tree.fileForAnchor(Pull.object(thread, "anchor")) : row;
+                assert diff.targets.get(i) == diff.tree.fileForAnchor(Json.object(thread, "anchor")) : row;
             }
         }
     }
 
-    private static void whenStartingOnResolvedThread_previousFindsNearestUnresolved(Bitbucket.Details d) {
+    private static void whenStartingOnResolvedThread_previousFindsNearestUnresolved(Details d) {
         // Arrange
         var diff = new Diff(d);
         diff.open(0);
@@ -193,7 +193,7 @@ final class NavigationChecks {
         assert diff.jumps.equals(List.of(8)) : diff.jumps;
     }
 
-    private static void whenNoUnresolvedAnchorsRemain_disablesNavigation(Bitbucket.Details d) {
+    private static void whenNoUnresolvedAnchorsRemain_disablesNavigation(Details d) {
         // Arrange
         var diff = new Diff(d);
         var empty = new CommentNavigation(diff.tree, diff.threads.subList(0, 3), (file, thread) -> diff.jumps.add(1));
@@ -205,7 +205,7 @@ final class NavigationChecks {
         assert !empty.next.isEnabled() && !empty.previous.isEnabled();
     }
 
-    private static void whenOnlyOneThreadRemains_previousCrossesToRenamedFile(Bitbucket.Details d) {
+    private static void whenOnlyOneThreadRemains_previousCrossesToRenamedFile(Details d) {
         // Arrange
         var diff = new Diff(d);
         var opened = new ArrayList<JsonObject>();
@@ -223,7 +223,7 @@ final class NavigationChecks {
         assert opened.size() == 1 && opened.getFirst() == diff.threads.get(9);
     }
 
-    private static void whenBindingShortcuts_avoidsRiderModuleKeys(Bitbucket.Details d, Map<String, List<javax.swing.KeyStroke>> shortcuts) {
+    private static void whenBindingShortcuts_avoidsRiderModuleKeys(Details d, Map<String, List<javax.swing.KeyStroke>> shortcuts) {
         // Arrange
         var diff = new Diff(d);
 
@@ -239,7 +239,7 @@ final class NavigationChecks {
         }
     }
 
-    private static void whenBindingShortcuts_displaysPlatformKeys(Bitbucket.Details d) {
+    private static void whenBindingShortcuts_displaysPlatformKeys(Details d) {
         // Arrange
         var diff = new Diff(d);
 
@@ -252,7 +252,7 @@ final class NavigationChecks {
         assert diff.tree.next.getToolTipText().contains(MAC ? "→" : "5");
     }
 
-    private static void whenNextShortcutAtEnd_wrapsAcrossFiles(Bitbucket.Details d) {
+    private static void whenNextShortcutAtEnd_wrapsAcrossFiles(Details d) {
         // Arrange
         var diff = new Diff(d);
         diff.bind();
@@ -266,7 +266,7 @@ final class NavigationChecks {
         assert diff.targets.equals(List.of(d.files().get(1)));
     }
 
-    private static void whenShortcutIsPending_ignoresRepeatedKey(Bitbucket.Details d) {
+    private static void whenShortcutIsPending_ignoresRepeatedKey(Details d) {
         // Arrange
         var diff = new Diff(d);
         diff.bind();
@@ -280,7 +280,7 @@ final class NavigationChecks {
         assert diff.jumps.equals(List.of(3)) : diff.jumps;
     }
 
-    private static void whenPreviousShortcutAtStart_wrapsAcrossFiles(Bitbucket.Details d) {
+    private static void whenPreviousShortcutAtStart_wrapsAcrossFiles(Details d) {
         // Arrange
         var diff = new Diff(d);
         diff.bind();
@@ -296,7 +296,7 @@ final class NavigationChecks {
         assert diff.targets.getLast() == d.files().getFirst();
     }
 
-    private static void whenNextFileShortcut_skipsReviewedWithoutMarkingCurrent(Bitbucket.Details d) {
+    private static void whenNextFileShortcut_skipsReviewedWithoutMarkingCurrent(Details d) {
         // Arrange
         var diff = new Diff(d);
         diff.bind();
@@ -311,7 +311,7 @@ final class NavigationChecks {
         assert !diff.tree.reviewed(d.files().getFirst()) && !diff.tree.reviewed(diff.tree.selectedFile());
     }
 
-    private static void whenNoOtherFileRemains_ignoresFileShortcut(Bitbucket.Details d) {
+    private static void whenNoOtherFileRemains_ignoresFileShortcut(Details d) {
         // Arrange
         var diff = new Diff(d);
         diff.bind();
@@ -328,7 +328,7 @@ final class NavigationChecks {
         assert diff.review.clicks.isEmpty() : "Disabled file button still fired";
     }
 
-    private static void whenNavigationDisabled_shortcutsDoNotJump(Bitbucket.Details d) {
+    private static void whenNavigationDisabled_shortcutsDoNotJump(Details d) {
         for (String key : List.of(NEXT, PREVIOUS)) {
             // Arrange
             var diff = new Diff(d);
@@ -344,7 +344,7 @@ final class NavigationChecks {
         }
     }
 
-    private static void whenKeyIsUnbound_leavesEventUnhandled(Bitbucket.Details d) {
+    private static void whenKeyIsUnbound_leavesEventUnhandled(Details d) {
         record Case(boolean bound, String key) {}
         for (var row : List.of(new Case(true, "N"), new Case(true, "shift F7"), new Case(false, NEXT))) {
             // Arrange

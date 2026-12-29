@@ -28,13 +28,13 @@ final class ReviewPanelChecks {
         whenSelectionChangesBeforeScrollRestoration_keepsNewReviewAtTop(d);
     }
 
-    private static void whenSelectionChangesBeforeScrollRestoration_keepsNewReviewAtTop(Bitbucket.Details d) throws Exception {
+    private static void whenSelectionChangesBeforeScrollRestoration_keepsNewReviewAtTop(Details d) throws Exception {
         // Arrange
         var other = samplePull(REQUEST.replace("42,", "75,"));
         var commits = Collections.nCopies(100, "abcd   Author\nUpdate plan");
-        var first = new Bitbucket.Details(d.pull(), d.from(), d.to(), d.files(), d.threads(), commits, d.build(), true);
-        var second = new Bitbucket.Details(other, d.from(), d.to(), d.files(), d.threads(), commits, d.build(), true);
-        var discussion = new Presentation.Discussion(d.threads());
+        var first = new Details(d.pull(), d.from(), d.to(), d.files(), d.threads(), commits, d.build(), true);
+        var second = new Details(other, d.from(), d.to(), d.files(), d.threads(), commits, d.build(), true);
+        var discussion = new Discussion(d.threads());
         var owner = new ReviewPanel[1];
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             var panel = owner[0] = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
@@ -136,7 +136,7 @@ final class ReviewPanelChecks {
         assert panel.queue.getModel().getSize() == 1 && panel.queue.getModel().getElementAt(0) == review.draft;
     }
 
-    private static void whenReviewOpens_showsIdentityApprovalAndActions(Bitbucket.Details d) {
+    private static void whenReviewOpens_showsIdentityApprovalAndActions(Details d) {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
@@ -155,7 +155,7 @@ final class ReviewPanelChecks {
         assert panel.actions.getComponent(6) == panel.copy && panel.actions.getComponent(7) == panel.open;
     }
 
-    private static void whenOpeningChanges_selectsFirstFileAndEnablesPreview(Bitbucket.Details d) {
+    private static void whenOpeningChanges_selectsFirstFileAndEnablesPreview(Details d) {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
@@ -169,7 +169,7 @@ final class ReviewPanelChecks {
         assert panel.approve.isEnabled() && panel.preview.isEnabled();
     }
 
-    private static void whenOpeningDiscussionAfterChanges_showsLocationAndReply(Bitbucket.Details d) {
+    private static void whenOpeningDiscussionAfterChanges_showsLocationAndReply(Details d) {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
@@ -183,7 +183,7 @@ final class ReviewPanelChecks {
         assert panel.discussion.conversation.getText().contains("plan.md:2") && panel.discussion.conversation.getText().contains("Yes");
     }
 
-    private static void whenDockedHorizontally_keepsSearchAndTabsUsable(Bitbucket.Details d) {
+    private static void whenDockedHorizontally_keepsSearchAndTabsUsable(Details d) {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
@@ -199,7 +199,7 @@ final class ReviewPanelChecks {
         assert panel.tabs.getWidth() > 800 && panel.tabs.getHeight() >= 230 : panel.tabs.getSize();
     }
 
-    private static void whenResizingToVerticalDock_keepsTabsUsable(Bitbucket.Details d) {
+    private static void whenResizingToVerticalDock_keepsTabsUsable(Details d) {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
@@ -216,7 +216,7 @@ final class ReviewPanelChecks {
         assert panel.tabs.getWidth() >= 430 && panel.tabs.getHeight() > 320 : panel.tabs.getSize();
     }
 
-    private static void whenReorderingQueue_preservesLoadedSelection(Bitbucket.Details d) {
+    private static void whenReorderingQueue_preservesLoadedSelection(Details d) {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
@@ -234,7 +234,7 @@ final class ReviewPanelChecks {
         assert panel.selected == d && panel.review.isEnabled();
     }
 
-    private static void whenSelectingFolder_disablesFileActions(Bitbucket.Details d) {
+    private static void whenSelectingFolder_disablesFileActions(Details d) {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
@@ -248,7 +248,7 @@ final class ReviewPanelChecks {
         assert !panel.diff.isEnabled() && !panel.preview.isEnabled();
     }
 
-    private static void whenSelectingFileAfterFolder_resolvesPath(Bitbucket.Details d) {
+    private static void whenSelectingFileAfterFolder_resolvesPath(Details d) {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;
@@ -263,7 +263,7 @@ final class ReviewPanelChecks {
         assert panel.files.selectedFile().path().equals("plan.md");
     }
 
-    private static void whenPressingEnter_opensSelectedFile(Bitbucket.Details d) {
+    private static void whenPressingEnter_opensSelectedFile(Details d) {
         // Arrange
         var review = new AssignedReview();
         var panel = review.panel;

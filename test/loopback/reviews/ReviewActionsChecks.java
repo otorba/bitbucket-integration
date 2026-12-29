@@ -94,7 +94,7 @@ final class ReviewActionsChecks {
 
             // Assert
             assert site.calls.getLast().endsWith("/participants/alice-slug");
-            assert Pull.str(Pull.object(site.writes.getFirst(), "user"), "name").equals("alice");
+            assert Json.str(Json.object(site.writes.getFirst(), "user"), "name").equals("alice");
             assert site.writes.getFirst().get("status").getAsString().equals("NEEDS_WORK");
             assert !site.writes.getFirst().get("approved").getAsBoolean();
         }
@@ -129,7 +129,7 @@ final class ReviewActionsChecks {
             api.comment(p, "reply 👍🏽 🚀", false, d.threads().getFirst(), null, 0, "");
 
             // Assert
-            assert Pull.str(site.writes.getLast(), "text").equals("reply 👍🏽 🚀");
+            assert Json.str(site.writes.getLast(), "text").equals("reply 👍🏽 🚀");
             assert site.writes.getLast().getAsJsonObject("parent").get("id").getAsInt() == 17;
         }
     }

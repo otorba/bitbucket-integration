@@ -51,7 +51,7 @@ final class VisibleCountsChecks {
                         assert panel.queue.getSelectedIndex() == -1;
                     });
                     assert completed : "Visible queue never loaded a count";
-                    assert Presentation.flags(changed).startsWith("1 file since review");
+                    assert QueueRow.flags(changed).startsWith("1 file since review");
                     assert site.calls.size() - start == 2 : "Expected just commit and range metadata";
                 } finally {
                     if (cleanup.get() != null) javax.swing.SwingUtilities.invokeAndWait(cleanup.get());

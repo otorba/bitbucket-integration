@@ -51,7 +51,7 @@ final class EmojiChecks {
         throw new AssertionError("Missing reaction " + code);
     }
 
-    private static void whenPickerOpens_marksOwnReactionAndDescribesAction(Bitbucket.Details d) {
+    private static void whenPickerOpens_marksOwnReactionAndDescribesAction(Details d) {
         for (String code : List.of("thumbsup", "heart")) {
             // Arrange
             var p = d.pull();
@@ -70,7 +70,7 @@ final class EmojiChecks {
         }
     }
 
-    private static void whenSelectingReaction_togglesOnlyOwnVote(Bitbucket.Details d) {
+    private static void whenSelectingReaction_togglesOnlyOwnVote(Details d) {
         for (String code : List.of("thumbsup", "heart")) {
             // Arrange
             var p = d.pull();

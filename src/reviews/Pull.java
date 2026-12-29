@@ -4,6 +4,7 @@ import com.google.gson.*;
 import java.time.*;
 import java.util.*;
 import java.util.regex.Pattern;
+import static reviews.Json.*;
 
 final class Pull {
     private static final Pattern ISSUE = Pattern.compile("\\b[A-Z][A-Z0-9]+-\\d+\\b");
@@ -134,28 +135,15 @@ final class Pull {
                         : group.thenComparing(date).thenComparingInt(Pull::priorityRank);
     }
 
+    static String shortHash(String hash) { return hash.substring(0, Math.min(8, hash.length())); }
+
+    static String range(String from, String to) { return shortHash(from) + " → " + shortHash(to); }
+
     static boolean approved(JsonObject r) {
         return "APPROVED".equals(str(r, "status")) || "true".equals(str(r, "approved"));
     }
 
     static String user(JsonObject participant) {
         return str(object(participant, "user"), "displayName");
-    }
-
-    static JsonObject object(JsonObject o, String name) {
-        return o.get(name) instanceof JsonObject value ? value : new JsonObject();
-    }
-
-    static JsonArray array(JsonObject o, String name) {
-        return o.get(name) instanceof JsonArray value ? value : new JsonArray();
-    }
-
-    static String str(JsonObject o, String name) {
-        return o.get(name) instanceof JsonPrimitive value ? value.getAsString() : "";
-    }
-
-    static int number(JsonObject o, String name) {
-        var value = o.get(name);
-        return value == null ? 0 : value.getAsInt();
     }
 }

@@ -11,11 +11,9 @@ import com.intellij.util.ui.JBUI;
 import java.util.function.Predicate;
 import javax.swing.*;
 import java.awt.*;
-import reviews.ReviewChanges.Change;
-import reviews.Bitbucket.Details;
 import reviews.Bitbucket.FilePair;
-import static reviews.Pull.object;
-import static reviews.ReviewPanel.label;
+import static reviews.Json.object;
+import static reviews.Controls.label;
 
 final class ReviewDialog extends DialogWrapper {
     private final ReviewsWindow.Session session;
@@ -133,7 +131,7 @@ final class ReviewDialog extends DialogWrapper {
         if (thread != null) {
             var anchor = object(thread, "anchor");
             request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE,
-                Pair.create(ReviewDiff.side(file, anchor), ReviewDiff.editorLine(anchor)));
+                Pair.create(file.side(anchor), ReviewDiff.editorLine(anchor)));
         }
         scrollToAnchor = ReviewDiff.attach(request, file, ui.discussion.model, resolved.isSelected(),
             i -> ui.discussion.inlineThread(details, i), details.pull().authored ? null :

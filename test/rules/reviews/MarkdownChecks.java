@@ -14,7 +14,7 @@ final class MarkdownChecks {
         String source = "# Plan\n\n**text** <img src='http://invalid'> <script>alert(1)</script>";
 
         // Act
-        var html = Presentation.markdown(source);
+        var html = Markdown.markdown(source);
 
         // Assert
         assert html.contains("<h1>Plan") && html.contains("<strong>text") && !html.contains("<img") && !html.contains("<script") : html;
@@ -25,7 +25,7 @@ final class MarkdownChecks {
         String source = ":robot: **:thumbsup:** :unknown: 👩🏽‍💻 `:robot:`";
 
         // Act
-        var emoji = Presentation.markdown(source);
+        var emoji = Markdown.markdown(source);
 
         // Assert
         assert emoji.contains("🤖") && emoji.contains("<strong>👍</strong>") && emoji.contains(":unknown:")
@@ -39,7 +39,7 @@ final class MarkdownChecks {
 
             // Act
             Checks.rejection(java.util.concurrent.CancellationException.class,
-                () -> Presentation.markdown("## Obsolete preview\n\n".repeat(1000)));
+                () -> Markdown.markdown("## Obsolete preview\n\n".repeat(1000)));
 
             // Assert
             assert Thread.currentThread().isInterrupted();
@@ -58,10 +58,10 @@ final class MarkdownChecks {
     private static void whenRenderingFeed_exposesOnlyTrustedActions() throws Exception {
         // Arrange
         var comment = untrustedComment();
-        var message = new Presentation.Discussion(java.util.List.of(comment)).messages[0];
+        var message = new Discussion(java.util.List.of(comment)).messages[0];
 
         // Act
-        var feed = Presentation.threadHtml(comment, 0, message, false, false);
+        var feed = Discussion.threadHtml(comment, 0, message, false, false);
 
         // Assert
         assert feed.contains("<strong>hello") && !feed.contains("<img") && feed.contains("react/0")
@@ -71,10 +71,10 @@ final class MarkdownChecks {
     private static void whenRenderingInline_omitsRedundantDiffLink() throws Exception {
         // Arrange
         var comment = untrustedComment();
-        var message = new Presentation.Discussion(java.util.List.of(comment)).messages[0];
+        var message = new Discussion(java.util.List.of(comment)).messages[0];
 
         // Act
-        var inline = Presentation.threadHtml(comment, 0, message, true, false);
+        var inline = Discussion.threadHtml(comment, 0, message, true, false);
 
         // Assert
         assert !inline.contains("Show in diff") && inline.contains("File discussion");

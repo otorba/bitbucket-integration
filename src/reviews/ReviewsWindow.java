@@ -1,10 +1,8 @@
 package reviews;
 
 import com.google.gson.JsonObject;
-import com.intellij.credentialStore.*;
 import com.intellij.icons.AllIcons;
 import com.intellij.ide.BrowserUtil;
-import com.intellij.ide.passwordSafe.PasswordSafe;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.notification.*;
 import com.intellij.openapi.Disposable;
@@ -22,12 +20,11 @@ import java.util.List;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
-import reviews.ReviewChanges.Change;
 import static reviews.Bitbucket.*;
 import static reviews.BitbucketHttp.link;
 import static reviews.Pull.*;
-import static reviews.Presentation.*;
-import static reviews.ReviewPanel.label;
+import static reviews.Controls.label;
+import static reviews.Json.*;
 
 public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
     static final String PREFIX = "dev.otorba.bitbucket.reviews.";
@@ -42,22 +39,6 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
     private static void updateBadge(boolean reconnect) {
         var prefs = PropertiesComponent.getInstance();
         badge.watch(prefs.getBoolean(BADGE, true) ? prefs.getValue(PREFIX + "host", "") : "", reconnect);
-    }
-
-    static String token(String server, char[] supplied) {
-        var credentials = new CredentialAttributes("Bitbucket Reviews — " + Bitbucket.server(server));
-        var safe = PasswordSafe.getInstance();
-        if (supplied != null && supplied.length > 0) {
-            try {
-                var token = new String(supplied).strip();
-                safe.set(credentials, new Credentials("personal-token", token));
-                return token;
-            } finally {
-                Arrays.fill(supplied, '\0');
-            }
-        }
-        var existing = safe.get(credentials);
-        return existing == null ? null : existing.getPasswordAsString();
     }
 
     @Override public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow window) {
@@ -229,7 +210,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             var client = api;
             beginRequest();
             ui.status.setText("Updating reaction…");
-            background(() -> reaction.toggle(client, pull), mine -> {
+            background(() -> client.toggle(pull, reaction), mine -> {
                 busy = false;
                 if (discussion != ui.discussion.model) return;
                 ui.discussion.reacted(reaction, mine);
@@ -252,7 +233,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 if (picker.code == null || current != ui.selected) return;
                 String code = picker.code;
                 boolean remove = picker.remove;
-                String operation = (remove ? "Remove " : "Add ") + EmojiPicker.glyph(code)
+                String operation = (remove ? "Remove " : "Add ") + Emoji.glyph(code)
                     + (remove ? " from" : " to") + " comment #" + str(thread, "id");
                 if (confirm(operation, p) && current == ui.selected)
                     submit(() -> { api.react(p, thread, code, remove); return null; });
@@ -303,7 +284,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private void connect(String server, char[] supplied) {
             beginRequest();
             ui.status.setText("Opening Bitbucket account…");
-            background(() -> token(server, supplied), token -> {
+            background(() -> AccountToken.load(server, supplied), token -> {
                 if (token == null || token.isBlank()) {
                     busy = false;
                     ui.status.setText("No saved token for this server. Open Account to enter one.");
@@ -409,7 +390,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 p.reviewed = p.snapshot().equals(prefs.getValue(mark));
                 if (!p.reviewed) prefs.unsetValue(mark);
                 if (alerts && !p.draft && !p.reviewed) {
-                    if (urgent(p)) notifyOnce(p, "Due for review", p.due.toString());
+                    if (QueueRow.urgent(p)) notifyOnce(p, "Due for review", p.due.toString());
                     if (p.newCommits || old != null && !old.head.equals(p.head)) notifyOnce(p, "New commits", p.head);
                     if (old != null && p.comments > old.comments) notifyActivity(p, "New comments");
                     if (p.lastCandidate && "Build passed".equals(p.build)) notifyOnce(p, "Last reviewer", p.head);
@@ -686,12 +667,12 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }
             ui.status.setText("Loading " + file.path() + "…");
             if (review != null) review.loading(preview);
-            loading = background(() -> preview ? new Content(null, markdown(client.preview(details, file)))
+            loading = background(() -> preview ? new Content(null, Markdown.markdown(client.preview(details, file)))
                     : new Content(client.file(details, file), ""), result -> {
                 if (ticket != selection || requestId != fileRequest) return;
                 ui.status.setText(notice);
                 if (preview) {
-                    var pane = ReviewPanel.reader();
+                    var pane = Controls.reader();
                     pane.setText(result.html);
                     pane.setCaretPosition(0);
                     var scroll = new JScrollPane(pane);

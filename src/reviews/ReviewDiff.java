@@ -24,8 +24,7 @@ import javax.swing.*;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.function.*;
-import reviews.ReviewChanges.Change;
-import static reviews.Pull.*;
+import static reviews.Json.*;
 
 public final class ReviewDiff extends DiffExtension {
     private static final Key<Consumer<DiffViewerBase>> INSTALL = Key.create("reviews.diff.install");
@@ -36,7 +35,7 @@ public final class ReviewDiff extends DiffExtension {
         if (install != null && viewer instanceof DiffViewerBase base) install.accept(base);
     }
 
-    static Predicate<JsonObject> attach(DiffRequest request, Change file, Presentation.Discussion discussion,
+    static Predicate<JsonObject> attach(DiffRequest request, Change file, Discussion discussion,
                                        boolean resolved, IntFunction<JComponent> render, BiConsumer<Integer, String> compose) {
         // Distinct threads can have identical anchors. Only retain inlays for the current rendering.
         var inlays = new IdentityHashMap<JsonObject, Inlay<?>>(4);
@@ -74,7 +73,7 @@ public final class ReviewDiff extends DiffExtension {
                     if (compose != null) gutter(unified, unified.getEditor(), compose, decorations);
                 } else return;
                 discussion.forFile(file, resolved, (anchor, i) -> {
-                    Side side = side(file, anchor);
+                    Side side = file.side(anchor);
                     int line = editorLine(anchor);
                     EditorEx editor;
                     if (viewer instanceof SimpleDiffViewer split) editor = split.getEditor(side);
@@ -113,21 +112,6 @@ public final class ReviewDiff extends DiffExtension {
     }
 
     static int editorLine(JsonObject anchor) { return Math.max(0, number(anchor, "line") - 1); }
-
-    static Side side(Change file, JsonObject anchor) {
-        return "FROM".equals(str(anchor, "fileType")) || "REMOVED".equals(str(anchor, "lineType")) ||
-            "DELETE".equals(file.type()) ? Side.LEFT : Side.RIGHT;
-    }
-
-    static boolean matches(Change file, JsonObject anchor) {
-        if ("true".equals(str(anchor, "orphaned"))) return false;
-        if ("RANGE".equals(str(anchor, "diffType"))) {
-            if (file.since().isEmpty() || !file.since().equals(str(anchor, "fromHash")) ||
-                !file.until().equals(str(anchor, "toHash"))) return false;
-        } else if (!file.since().isEmpty() && side(file, anchor) == Side.LEFT) return false;
-        String path = str(anchor, "path");
-        return path.equals(file.path()) || side(file, anchor) == Side.LEFT && path.equals(file.oldPath());
-    }
 
     // Rider uses zero-based display lines. Bitbucket context is anchored to the new file.
     private static boolean comment(DiffViewerBase viewer, Editor editor, int line, BiConsumer<Integer, String> compose) {

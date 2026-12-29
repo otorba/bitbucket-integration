@@ -149,10 +149,10 @@ final class DiscussionJumpChecks {
                 var panel = review.panel;
                 assert review.actions.equals(List.of("diff")) && panel.tabs.getSelectedIndex() == 2;
                 assert review.targets.getFirst() == parent;
-                var anchor = Pull.object(parent, "anchor");
+                var anchor = Json.object(parent, "anchor");
                 var target = panel.fileForAnchor(anchor);
-                assert target == changes.files().get(1) && Pull.number(anchor, "line") == 2;
-                assert ReviewDiff.side(target, anchor) == Side.RIGHT;
+                assert target == changes.files().get(1) && Json.number(anchor, "line") == 2;
+                assert target.side(anchor) == Side.RIGHT;
                 assert panel.tabs.indexOfTab("Changes (3)") == 1;
             });
         }

@@ -12,12 +12,11 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.function.*;
-import reviews.Bitbucket.Details;
-import static reviews.Presentation.*;
+import static reviews.Discussion.*;
 
 // One discussion model backs the tab and the current diff's inline readers.
 final class DiscussionView {
-    final JEditorPane conversation = ReviewPanel.reader();
+    final JEditorPane conversation = Controls.reader();
     final JCheckBox resolved = new JCheckBox("Show resolved");
     private final Map<Integer, WeakReference<JEditorPane>> inlineReaders = new HashMap<>();
     private final Supplier<Details> selection;
@@ -74,7 +73,7 @@ final class DiscussionView {
                 var reaction = model.reactions.get(Integer.parseInt(e.getDescription(), 7, e.getDescription().length(), 10));
                 if (reaction.users().isEmpty()) return;
                 if (e.getEventType() == HyperlinkEvent.EventType.ENTERED)
-                    pane.setToolTipText(EmojiPicker.tooltip(reaction.users(), selected.pull().me, null));
+                    pane.setToolTipText(Reaction.tooltip(reaction.users(), selected.pull().me, null));
                 else toggle.accept(reaction);
                 return;
             }
@@ -110,14 +109,14 @@ final class DiscussionView {
     }
 
     JComponent inlineThread(Details d, int index) {
-        var pane = ReviewPanel.reader();
+        var pane = Controls.reader();
         pane.setText("<html><body>" + threadHtml(d.threads().get(index), index, model.messages[index], true, d.pull().authored) + "</body></html>");
         pane.setCaretPosition(0);
         bindThreadLinks(pane, d);
         inlineReaders.put(index, new WeakReference<>(pane));
         var scroll = new JBScrollPane(pane);
         scroll.setBorder(BorderFactory.createCompoundBorder(JBUI.Borders.empty(4, 8),
-            BorderFactory.createMatteBorder(0, JBUI.scale(3), 0, 0, ReviewPanel.ACCENT)));
+            BorderFactory.createMatteBorder(0, JBUI.scale(3), 0, 0, Controls.ACCENT)));
         pane.setSize(JBUI.scale(480), Short.MAX_VALUE);
         scroll.setPreferredSize(new Dimension(JBUI.scale(500), Math.min(JBUI.scale(200), pane.getPreferredSize().height + JBUI.scale(14))));
         return scroll;

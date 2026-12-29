@@ -29,7 +29,7 @@ final class ReactionsChecks {
             });
             for (int index = 0; index < previousSteps; index++) {
                 var reaction = click(STEPS.get(index));
-                apply(reaction, reaction.toggle(review.client, review.pull));
+                apply(reaction, review.client.toggle(review.pull, reaction));
             }
         }
 
@@ -38,12 +38,12 @@ final class ReactionsChecks {
             javax.swing.SwingUtilities.invokeAndWait(() -> reader.fireHyperlinkUpdate(link(reader, step.href)));
         }
 
-        Presentation.Reaction click(Step step) throws Exception {
+        Reaction click(Step step) throws Exception {
             activate(step);
             return review.toggles.removeFirst();
         }
 
-        void apply(Presentation.Reaction reaction, int mine) throws Exception {
+        void apply(Reaction reaction, int mine) throws Exception {
             javax.swing.SwingUtilities.invokeAndWait(() -> review.panel.discussion.reacted(reaction, mine));
         }
     }
@@ -78,7 +78,7 @@ final class ReactionsChecks {
                 int before = site.calls.size();
 
                 // Act
-                reaction.toggle(review.client, review.pull);
+                review.client.toggle(review.pull, reaction);
 
                 // Assert
                 assert site.calls.size() == before + 3 && site.writes.size() == index + 1 : step;
@@ -96,7 +96,7 @@ final class ReactionsChecks {
                 var conversation = new Conversation(site, index);
                 var review = conversation.review;
                 var reaction = conversation.click(step);
-                int mine = reaction.toggle(review.client, review.pull);
+                int mine = review.client.toggle(review.pull, reaction);
                 int before = site.calls.size();
 
                 // Act

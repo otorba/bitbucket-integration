@@ -15,8 +15,8 @@ final class AuthoredReview {
     final List<Integer> requests = new ArrayList<>();
     final List<String> actions = new ArrayList<>();
     final List<JsonObject> targets = new ArrayList<>();
-    final List<Presentation.Reaction> toggles = new ArrayList<>();
-    Bitbucket.Details data;
+    final List<Reaction> toggles = new ArrayList<>();
+    Details data;
 
     AuthoredReview(Loopback site) throws Exception {
         this(site, site.myPull());
@@ -36,7 +36,7 @@ final class AuthoredReview {
             view.authored(Map.of(pull.key, pull), false);
             view.openAuthor(pull.key);
             view.addPropertyChangeListener("loadTab", e -> requests.add((Integer) e.getNewValue()));
-            view.addPropertyChangeListener("toggleReaction", e -> toggles.add((Presentation.Reaction) e.getNewValue()));
+            view.addPropertyChangeListener("toggleReaction", e -> toggles.add((Reaction) e.getNewValue()));
             view.details(data, data, overview.html(), overview.discussion(), null);
         });
         panel = owner[0];
@@ -47,11 +47,11 @@ final class AuthoredReview {
         deliver(requestedTab());
     }
 
-    Bitbucket.Details requestedTab() throws Exception {
+    Details requestedTab() throws Exception {
         return client.authorTab(data, requests.removeFirst());
     }
 
-    void deliver(Bitbucket.Details loaded) throws Exception {
+    void deliver(Details loaded) throws Exception {
         data = loaded;
         SwingUtilities.invokeAndWait(() -> panel.authorTab(loaded));
     }

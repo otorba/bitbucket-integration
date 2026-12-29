@@ -5,7 +5,7 @@ import java.util.function.BiConsumer;
 import com.intellij.diff.util.Side;
 
 final class AnchorsChecks {
-    private static final ReviewChanges.Change RENAME = new ReviewChanges.Change(
+    private static final Change RENAME = new Change(
         "MOVE", "new.txt", "old.txt", "", "head", "", false);
 
     static void run() throws Exception {
@@ -45,11 +45,11 @@ final class AnchorsChecks {
             if (row.orphaned) anchor.addProperty("orphaned", true);
 
             // Act
-            boolean matches = ReviewDiff.matches(RENAME, anchor);
+            boolean matches = RENAME.matches(anchor);
 
             // Assert
             assert matches == row.expected : row;
-            if (matches) assert ReviewDiff.side(RENAME, anchor) == Side.LEFT : row;
+            if (matches) assert RENAME.side(anchor) == Side.LEFT : row;
         }
     }
 
@@ -69,7 +69,7 @@ final class AnchorsChecks {
             if (row.general) comment.remove("anchor");
 
             // Act
-            var html = Presentation.threadHtml(comment, 0, message, false, true);
+            var html = Discussion.threadHtml(comment, 0, message, false, true);
 
             // Assert
             assert html.contains("Show in diff") == row.jump : row;
@@ -107,7 +107,7 @@ final class AnchorsChecks {
             var threads = indexedThreads();
             var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
             long bytes = bean.getCurrentThreadAllocatedBytes();
-            var discussion = new Presentation.Discussion(threads);
+            var discussion = new Discussion(threads);
             threads.reads = 0;
             var found = new ArrayList<Integer>();
 
