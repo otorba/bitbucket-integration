@@ -52,6 +52,16 @@ A quiet check requests one GET per dashboard page. Rider keeps the current revie
 4. Read threads beside the corresponding lines. Use **Show resolved** to include closed ones. File comments appear at the beginning of the file. The **Discussion** tab retains general discussions and threads with obsolete anchors. Selecting another PR or refreshing the queue closes the current comparison. Automatic refresh pauses while the diff is open.
 5. In **Assigned** or **My PRs**, use the arrows beside the unresolved count to jump to the previous or next open thread. The counter shows your position, for example **Unresolved 2/5**. Navigation follows the file tree, then line number, and wraps in both directions. **Show in diff** starts you at that thread. **Show resolved** leaves the navigation order unchanged.
 
+### Diff keyboard shortcuts
+
+These shortcuts work while the Bitbucket review diff has focus. Hover over a navigation button to see its shortcut.
+
+| Action | macOS | Windows and Linux |
+| --- | --- | --- |
+| Next unresolved comment | ⌥⇧N | Alt+Shift+N |
+| Previous unresolved comment | ⌥⇧B | Alt+Shift+B |
+| Next unreviewed file | ⌥⇧U | Alt+Shift+U |
+
 ## Review changes since your last review
 
 In **Changes**, select **Since my last review** to compare the commit recorded for your Bitbucket reviewer account with the current source tip. After a target branch merge, Rider compares the files the PR changed at each revision. Files inherited only from the target branch are excluded. Reverted PR edits still appear. If both branches touched a PR file, Rider shows the actual two revisions so you can inspect any conflict resolution.
@@ -112,7 +122,7 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.8
+## Scope of 0.6.9
 
 Look for the speech bubble with a checkmark in Rider’s tool window bar to open Bitbucket Reviews.
 

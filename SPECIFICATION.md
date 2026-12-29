@@ -57,6 +57,7 @@ Keep the title, branch direction, build, approval count and open tasks visible a
 * Use the native viewer for changed files. Scope all decorations to review requests, rebuild them after diff recalculation and release them when the viewer closes. Keep source documents read-only.
 * Place matching discussions on their source side and line. Do not guess positions for orphaned anchors. Reuse sanitized thread formatting, replies and resolution confirmations. Map gutter clicks to one-based Bitbucket lines, including deletions and context shifted by earlier changes.
 * Navigate unresolved threads in both directions across files in the active comparison. Count each anchored thread once, including file comments. Skip resolved, general, orphaned and out-of-comparison threads. Index targets once per diff dialog in file tree and line order. Scroll existing inlays within a file and load other files only on demand.
+* Scope the [navigation shortcuts](README.md#diff-keyboard-shortcuts) to the review diff. Show each shortcut in its button tooltip and use the same controls for mouse and keyboard navigation.
 * Share file progress and next-unreviewed navigation between the tree and the diff. Store progress locally per server, reviewer, PR and effective comparison. Follow the tree order across folders, skip checked files, wrap once and disable the action if no other unchecked file exists. Neither opening nor checking a file writes to Bitbucket.
 
 ## Incremental comparison
@@ -87,5 +88,6 @@ Offer general comments, file and line comments, replies, blocking tasks, thread 
 8. Switch from **Assigned** to **My PRs** and back. Verify each search and version filter survives. Open an authored PR, read Discussion, inspect Changes and Commits, open a diff and revisit both loaded tabs without fetching the lists again.
 9. From a newly opened authored PR, use **Show in diff** before visiting Changes. Verify the file, side and line, open the inline reply editor and cancel. Check a repeat jump and confirm that navigation during loading abandons the jump.
 10. Open a thread from Discussion and use the unresolved arrows to navigate within a file and across files. Check the counter, wraparound in both directions and unchanged file checkmarks. Showing resolved threads must leave the count unchanged. With no eligible threads, both arrows must be disabled.
+11. Focus the diff editor and use the shortcuts for next and previous unresolved comment, then next unreviewed file. Verify the file, counter and unchanged progress after each jump. Confirm disabled buttons cannot be triggered by keyboard.
 
 See the [Bitbucket Data Center REST reference](https://developer.atlassian.com/server/bitbucket/rest/v1002/api-group-pull-requests/) for the PR endpoints.
