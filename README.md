@@ -1,6 +1,6 @@
 # Bitbucket Reviews for Rider
 
-Review assigned Bitbucket Data Center PRs across repositories in a Rider tool window. The plugin works independently of Bitbucket Integration Pro and Chrome. [SPECIFICATION.md](SPECIFICATION.md) describes the workflow and acceptance checks.
+Review assigned Bitbucket Data Center PRs and reply to comments on your own PRs across repositories in a Rider tool window. The plugin works independently of Bitbucket Integration Pro and Chrome. [SPECIFICATION.md](SPECIFICATION.md) describes the workflow and acceptance checks.
 
 ## Install
 
@@ -17,12 +17,16 @@ Review assigned Bitbucket Data Center PRs across repositories in a Rider tool wi
 * The star pins an item to the top. **Review → Mark reviewed** is a private local marker. A changed head or a change in comment or task totals clears it on refresh, including changes you made yourself. Bitbucket approvals are separate.
 * **Overview** shows the formatted description. Click the approval count for reviewer names and statuses. Hover over the branch line for the full source revision and over a queue row for its exact deadline and age. **Changes** groups files by directory and shows the previous path for renames. Double-click or press Enter to see the Rider diff between the effective comparison base and reviewed head. For Markdown, **Preview Markdown** shows the rendered result, or the previous content for a deletion. Remote images, scripts and active links are stripped. **Commits** lists commit messages.
 * **Discussion** hides resolved threads by default. Read replies below each comment and choose **Show in diff**, **Reply** or **Resolve** on the thread. **Review → Comment** opens a general comment. The same menu contains voting, copy link and browser actions. For a file or line, use **File / line comment** or the diff toolbar action. Confirm the path, one-based source line and line type. Use ADDED for new lines, CONTEXT for unchanged lines on the right, REMOVED for deleted lines on the left, or 0 for a file comment. The diff action preselects the line when Rider supplies a matching editor. A blocking task counts toward Bitbucket's task gate.
-* **Save draft** keeps the comment in Rider. **Post now** sends just that comment immediately. Votes and resolution prompt for confirmation. Each write rechecks the signed-in user, open state, reviewer assignment, source and target commits, draft flag and prior reviewer status. These checks and the write are separate REST requests. Refresh after an ambiguous error before retrying. No automatic merging or branch changes occur.
+* **Save draft** keeps the comment in Rider. **Post now** sends just that comment immediately. Votes and resolution prompt for confirmation. Each write rechecks the signed-in user, open state, author or reviewer role, source and target commits, draft flag and prior reviewer status. These checks and the write are separate REST requests. Refresh after an ambiguous error before retrying. No automatic merging or branch changes occur.
 * **Tool window options → Alerts** opts into Rider notifications for new commits, increases in the comment count, due reviews and last-reviewer requests with passing builds.
 
 ## Comments on PRs you authored
 
-An orange dot on the Bitbucket Reviews icon means someone else added a comment or reply to one of your open PRs. Open **New comments on my PRs** in the tool window to see the affected PRs. Selecting one opens it in Bitbucket and clears its local indicator. **Dismiss all** clears all indicators. Opening the tool window alone leaves the dot in place. PRs assigned to you as a reviewer never trigger this dot.
+Choose **My PRs** from the **Awaiting me** menu to see your open PRs, including drafts, with unread feedback first. Select a PR to open **Discussion**. Choose **Reply** under a thread to respond, then **Save draft** or **Post now**. You can edit and submit saved replies from **My drafts**. Use **Show resolved** for resolved threads.
+
+An orange dot on the Bitbucket Reviews icon means someone else added a comment or reply to one of your open PRs. **New comments on my PRs** takes you directly to the selected discussion in Rider. Viewing the loaded discussion clears that PR’s indicator. **Dismiss all** clears all indicators locally. PRs assigned to you as a reviewer never trigger this dot.
+
+**My PRs** reuses the badge’s dashboard rows, or loads them on demand when the badge is off. **Refresh reviews** updates the current list. Opening an authored PR loads its details and activity, including inline comment locations. Changes, commit history, votes and thread resolution are available in assigned reviews only.
 
 **Tool window options → Comment badge on my PRs** is on by default and independent of **Alerts**. With a saved account, one background check runs across all open Rider projects every two minutes, even before you open the tool window. The first successful check establishes a baseline. Each quiet check reads one page at a time from the author dashboard. Only increases in comment count trigger activity reads. Failures back off to ten minutes.
 
@@ -105,7 +109,7 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.4
+## Scope of 0.6.5
 
 Look for the speech bubble with a checkmark in Rider’s tool window bar to open Bitbucket Reviews.
 
@@ -113,7 +117,7 @@ Rider creates the file tree, commit text and discussion view when you first use 
 
 Targets Rider 2026.1 (RD-261). Dates are inferred from the description and should be checked against the author's text.
 
-This release focuses on assigned reviews. It omits PR creation, merge, decline, checkout, author readiness tracking, scheduled quiet hours, manually ordered pins, saved custom tabs and preview-to-source range mapping. File previews require UTF-8 text up to 4 MiB. Open the PR in the browser for binaries, larger files or server-truncated change lists.
+This release covers assigned reviews and discussions on your own PRs. It omits PR creation, merge, decline, checkout, author readiness tracking, scheduled quiet hours, manually ordered pins, saved custom tabs and preview-to-source range mapping. File previews require UTF-8 text up to 4 MiB. Open the PR in the browser for binaries, larger files or server-truncated change lists.
 
 ## Build and verification
 

@@ -30,7 +30,13 @@ Keep the queue near one third of the bottom dock. Stack it above the review in a
 
 * With a saved account, check open authored PRs before opening the tool window. Share one check across projects every two minutes. Stop when disabled or the last window closes. Reset when the account changes and ignore late results.
 * Use the authenticated username or slug and the destination repository plus PR number. Establish a quiet baseline, inspect activity only on count increases and include replies on older threads. Ignore self-comments, reviewer assignments, votes and commits.
-* Show one dot while any PR has unread feedback. Open a PR from the badge menu to clear its indicator or dismiss all locally. Remove closed PRs. Do not retain comment bodies, load diffs, check builds or query Jira for the badge.
+* Show one dot while any PR has unread feedback. The badge menu opens the selected discussion in Rider. Clear that PR's indicator when the loaded discussion is visible or dismiss all locally. Remove closed PRs. Do not retain comment bodies, load diffs, check builds or query Jira for the badge.
+
+## My PRs
+
+* List open authored PRs independently of assigned reviews. Reuse the badge snapshot for the same server and identity. Support on-demand loading when the badge is disabled. Preserve unchanged rows and sort unread feedback first.
+* Open Discussion by default with thread locations, nested replies, resolved filtering and local reply drafts. Load only details and activities on a cold open. Share the existing bounded overview cache, separating author and reviewer roles.
+* Recheck identity, open state, authorship, PR key, both revisions and draft status before posting replies. Keep votes, general comments, resolution, diffs and review progress exclusive to assigned reviews.
 
 ## Server profiles
 
