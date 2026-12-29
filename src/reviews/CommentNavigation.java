@@ -7,7 +7,7 @@ import com.intellij.openapi.util.SystemInfo;
 import javax.swing.*;
 import java.util.*;
 import java.util.function.BiConsumer;
-import static reviews.Bitbucket.Change;
+import reviews.ReviewChanges.Change;
 import static reviews.Pull.*;
 
 final class CommentNavigation extends Box {

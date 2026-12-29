@@ -24,7 +24,7 @@ import javax.swing.*;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.function.*;
-import static reviews.Bitbucket.*;
+import reviews.ReviewChanges.Change;
 import static reviews.Pull.*;
 
 public final class ReviewDiff extends DiffExtension {

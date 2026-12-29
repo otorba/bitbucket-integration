@@ -8,7 +8,8 @@ import javax.swing.*;
 import javax.swing.tree.*;
 import java.awt.event.*;
 import java.util.*;
-import static reviews.Bitbucket.*;
+import reviews.Bitbucket.Details;
+import reviews.ReviewChanges.Change;
 
 final class ChangedFiles extends CheckboxTreeBase {
     final JButton next = new JButton("Next unreviewed");

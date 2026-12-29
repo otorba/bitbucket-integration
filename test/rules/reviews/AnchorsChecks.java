@@ -22,7 +22,7 @@ final class AnchorsChecks {
     }
 
     private static void renamedFile() throws Exception {
-        var rename = new Bitbucket.Change("MOVE", "new.txt", "old.txt", "", "head", "", false);
+        var rename = new ReviewChanges.Change("MOVE", "new.txt", "old.txt", "", "head", "", false);
         var comment = new com.google.gson.JsonObject();
         var anchor = new com.google.gson.JsonObject();
         comment.add("anchor", anchor);
@@ -43,7 +43,7 @@ final class AnchorsChecks {
     }
 
     private static void indexedDiscussions() throws Exception {
-        var rename = new Bitbucket.Change("MOVE", "new.txt", "old.txt", "", "head", "", false);
+        var rename = new ReviewChanges.Change("MOVE", "new.txt", "old.txt", "", "head", "", false);
         class Threads extends ArrayList<com.google.gson.JsonObject> {
             int reads;
             @Override public com.google.gson.JsonObject get(int i) { reads++; return super.get(i); }

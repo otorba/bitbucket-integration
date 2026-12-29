@@ -158,12 +158,12 @@ final class Presentation {
             closed = count;
         }
 
-        void forFile(Bitbucket.Change file, boolean resolved, ObjIntConsumer<JsonObject> accept) {
+        void forFile(ReviewChanges.Change file, boolean resolved, ObjIntConsumer<JsonObject> accept) {
             visit(file.path(), file, resolved, accept);
             if (!file.oldPath().equals(file.path())) visit(file.oldPath(), file, resolved, accept);
         }
 
-        private void visit(String path, Bitbucket.Change file, boolean resolved, ObjIntConsumer<JsonObject> accept) {
+        private void visit(String path, ReviewChanges.Change file, boolean resolved, ObjIntConsumer<JsonObject> accept) {
             var indices = byPath.get(path);
             if (indices == null) return;
             for (int i : indices) {

@@ -15,10 +15,10 @@ final class LargeDiffChecks {
     }
 
     private static void largeComparison(ChangedFiles tree, Bitbucket.Details d) {
-        var files = new ArrayList<Bitbucket.Change>();
+        var files = new ArrayList<ReviewChanges.Change>();
         for (int i = 0; i < 9000; i++) {
             String path = "folder-" + (i % 300) + "/file-" + i + ".java";
-            files.add(new Bitbucket.Change("MODIFY", path, path, d.from(), d.to(), "", false));
+            files.add(new ReviewChanges.Change("MODIFY", path, path, d.from(), d.to(), "", false));
         }
         var range = new Bitbucket.Details(d.pull(), d.from(), d.to(), files, d.threads(), d.commits(), d.build(), d.linearSinceReview());
         var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
@@ -49,10 +49,10 @@ final class LargeDiffChecks {
         panel.display(List.of(d.pull()));
         panel.queue.setSelectedIndex(0);
         var threads = Collections.nCopies(80, d.threads().getFirst());
-        class CountedFiles extends AbstractList<Bitbucket.Change> {
+        class CountedFiles extends AbstractList<ReviewChanges.Change> {
             int reads;
             public int size() { return files.size(); }
-            public Bitbucket.Change get(int i) { reads++; return files.get(i); }
+            public ReviewChanges.Change get(int i) { reads++; return files.get(i); }
         }
         var counted = new CountedFiles();
         var large = new Bitbucket.Details(d.pull(), d.from(), d.to(), counted, threads,

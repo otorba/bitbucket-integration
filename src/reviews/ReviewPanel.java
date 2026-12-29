@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.function.*;
+import reviews.ReviewChanges.Change;
 import static reviews.Bitbucket.*;
 import static reviews.Pull.*;
 import static reviews.Presentation.*;

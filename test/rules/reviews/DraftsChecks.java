@@ -56,7 +56,7 @@ final class DraftsChecks {
     private static void rangePreview() throws Exception {
         var storage = new com.intellij.ide.util.AppPropertyService();
         var p = samplePull(REQUEST);
-        var incremental = new Bitbucket.Change("MOVE", "doc/new #1.md", "old.md", "old", "head", "", false);
+        var incremental = new ReviewChanges.Change("MOVE", "doc/new #1.md", "old.md", "old", "head", "", false);
         var rangeBody = Bitbucket.commentBody("range", false, null, incremental, 2, "REMOVED");
         var rangeDrafts = new Drafts(storage, "other/alice/", p);
         rangeDrafts.add(rangeBody);
