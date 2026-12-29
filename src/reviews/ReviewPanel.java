@@ -66,6 +66,7 @@ final class ReviewPanel extends JPanel {
     private Object otherVersion = "All versions";
     Discussion discussion;
     private String pendingOverview;
+    private JsonObject pendingDiff;
     private List<String> pendingChecks;
     private boolean pendingDiscussion, adjusting, retrying;
     private Pull active;
@@ -182,7 +183,10 @@ final class ReviewPanel extends JPanel {
         tabs.addTab("Discussion", withBar(scroll(conversation), resolved));
         tabs.addTab("Commits", scroll(commits));
         tabs.addTab("My drafts (0)", drafts);
-        tabs.addChangeListener(e -> showSelectedTab());
+        tabs.addChangeListener(e -> {
+            pendingDiff = null;
+            showSelectedTab();
+        });
         resolved.addActionListener(e -> {
             updateDiscussionCount();
             showThreads();
@@ -394,6 +398,7 @@ final class ReviewPanel extends JPanel {
     }
 
     void showError(Exception e) {
+        pendingDiff = null;
         status.setText((e instanceof java.io.IOException || e instanceof IllegalStateException)
             && e.getMessage() != null ? e.getMessage() : "Request failed (" + e.getClass().getSimpleName() + "). Check account and refresh.");
     }
@@ -416,6 +421,7 @@ final class ReviewPanel extends JPanel {
         tasks.setText("");
         reviewers.setVisible(false);
         pendingOverview = null;
+        pendingDiff = null;
         pendingChecks = null;
         pendingDiscussion = false;
         discussion = null;
@@ -491,9 +497,12 @@ final class ReviewPanel extends JPanel {
     }
 
     void authorTab(Details data) {
+        var thread = pendingDiff;
+        pendingDiff = null;
         full = selected = data;
         updateTabCounts(data);
         showSelectedTab();
+        if (thread != null) onThread.accept("diff", thread);
     }
 
     private void updateTabCounts(Details d) {
@@ -572,7 +581,13 @@ final class ReviewPanel extends JPanel {
             if (e.getEventType() != HyperlinkEvent.EventType.ACTIVATED || selected == null ||
                 (owner != null && owner != selected) || e.getSourceElement().getDocument() != pane.getDocument()) return;
             String[] link = e.getDescription().split("/");
-            onThread.accept(link[0], selected.threads().get(Integer.parseInt(link[1])));
+            var thread = selected.threads().get(Integer.parseInt(link[1]));
+            if ("diff".equals(link[0]) && selected.files() == null) {
+                // While Changes loads, follow the latest click without restarting the request.
+                boolean loading = pendingDiff != null;
+                pendingDiff = thread;
+                if (!loading) firePropertyChange("loadTab", -1, 1);
+            } else onThread.accept(link[0], thread);
         });
     }
 

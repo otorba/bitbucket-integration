@@ -192,6 +192,67 @@ final class ServerChecks {
         assert calls.size() == start + 6 : "Reopening an authored PR reloaded its tabs";
     }
 
+    private static HyperlinkEvent link(javax.swing.JEditorPane pane, String href) {
+        var doc = (HTMLDocument) pane.getDocument();
+        for (var link = doc.getIterator(HTML.Tag.A); link.isValid(); link.next()) {
+            if (href.equals(link.getAttributes().getAttribute(HTML.Attribute.HREF)))
+                return new HyperlinkEvent(pane, HyperlinkEvent.EventType.ACTIVATED, null, href,
+                    doc.getCharacterElement(link.getStartOffset()));
+        }
+        throw new AssertionError("Missing discussion link " + href);
+    }
+
+    private void authorJump(Bitbucket client, Pull p) throws Exception {
+        var review = client.overview(p, 2);
+        var parent = review.data().threads().getFirst();
+        var requests = new ArrayList<Integer>();
+        var actions = new ArrayList<String>();
+        var owner = new ReviewPanel[1];
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            var panel = owner[0] = new ReviewPanel(selected -> {}, (action, thread) -> {
+                assert thread == parent;
+                actions.add(action);
+            }, () -> {});
+            panel.authored(Map.of(p.key, p), false);
+            panel.openAuthor(p.key);
+            panel.addPropertyChangeListener("loadTab", e -> requests.add((Integer) e.getNewValue()));
+            panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
+            assert requests.isEmpty() && panel.full.files() == null;
+            var jump = link(panel.conversation, "diff/0");
+            panel.conversation.fireHyperlinkUpdate(jump);
+            panel.conversation.fireHyperlinkUpdate(jump);
+            assert requests.equals(List.of(1)) && actions.isEmpty() : "Repeated click restarted the load";
+        });
+        int start = calls.size();
+        var changes = client.authorTab(review.data(), requests.removeFirst());
+        assert calls.size() == start + 2 && calls.getLast().contains("/changes?") && changes.commits() == null;
+        var panel = owner[0];
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            panel.authorTab(changes);
+            assert actions.equals(List.of("diff")) && panel.tabs.getSelectedIndex() == 2;
+            assert panel.tabs.indexOfTab("Changes (3)") == 1;
+            panel.conversation.fireHyperlinkUpdate(link(panel.conversation, "diff/0"));
+            assert actions.equals(List.of("diff", "diff")) && requests.isEmpty();
+            var inline = (javax.swing.JScrollPane) panel.inlineThread(changes, 0);
+            var reader = (javax.swing.JEditorPane) inline.getViewport().getView();
+            assert !reader.getText().contains("Show in diff") && !reader.getText().contains("Resolve");
+            reader.fireHyperlinkUpdate(link(reader, "reply/0"));
+            assert actions.equals(List.of("diff", "diff", "reply"));
+            panel.queue.clearSelection();
+            panel.openAuthor(p.key);
+            panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
+            reader.fireHyperlinkUpdate(link(reader, "reply/0"));
+            var jump = link(panel.conversation, "diff/0");
+            panel.conversation.fireHyperlinkUpdate(jump);
+            panel.showError(new IOException("Temporary failure"));
+            panel.conversation.fireHyperlinkUpdate(jump);
+            assert requests.equals(List.of(1, 1)) : "Failed jump blocked retry";
+            panel.tabs.setSelectedIndex(0);
+            panel.authorTab(changes);
+            assert actions.size() == 3 : "Stale reply or abandoned jump reached another view";
+        });
+    }
+
     private void authorDiscussion(String host) throws Exception {
         current = MINE;
         try (var client = new Bitbucket(host, "example")) {
@@ -199,6 +260,8 @@ final class ServerChecks {
             var mine = client.authored(null);
             var p = mine.rows().get("DEMO/repo#42");
             assert p.due == null && p.issue.isEmpty() : "Author polling parsed unused review metadata";
+            authorJump(client, p);
+            client.clearCaches();
             authorTabs(client, p, List.of(3, 1));
             client.clearCaches();
             authorTabs(client, p, List.of(1, 3));
@@ -234,13 +297,9 @@ final class ServerChecks {
                 assert !panel.approve.isEnabled() && !panel.needs.isEnabled() && !panel.mark.isEnabled();
                 assert !panel.review.isVisible() && !panel.drafts.add.isVisible() && !panel.comment.isEnabled();
                 assert panel.conversation.getText().contains("plan.md:2") && panel.conversation.getText().contains("Yes");
-                var doc = (HTMLDocument) panel.conversation.getDocument();
-                var link = doc.getIterator(HTML.Tag.A);
-                var reply = new HyperlinkEvent(panel.conversation, HyperlinkEvent.EventType.ACTIVATED, null,
-                    link.getAttributes().getAttribute(HTML.Attribute.HREF).toString(), doc.getCharacterElement(link.getStartOffset()));
+                var reply = link(panel.conversation, "reply/0");
                 panel.conversation.fireHyperlinkUpdate(reply);
-                link.next();
-                assert !link.isValid() && replies.equals(List.of(parent));
+                assert !panel.conversation.getText().contains("resolve/") && replies.equals(List.of(parent));
                 loads.clear();
                 panel.display(List.of(assigned));
                 panel.authored(mine.rows(), false);
@@ -1205,19 +1264,11 @@ final class ServerChecks {
                 var inline = (javax.swing.JScrollPane) panel.inlineThread(d, 0);
                 var reader = (javax.swing.JEditorPane) inline.getViewport().getView();
                 assert reader.getText().contains("Yes") && !reader.getText().contains("Show in diff");
-                var inlineDoc = (HTMLDocument) reader.getDocument();
-                var reply = inlineDoc.getIterator(HTML.Tag.A);
-                var replyEvent = new HyperlinkEvent(reader, HyperlinkEvent.EventType.ACTIVATED, null,
-                    reply.getAttributes().getAttribute(HTML.Attribute.HREF).toString(),
-                    inlineDoc.getCharacterElement(reply.getStartOffset()));
+                var replyEvent = link(reader, "reply/0");
                 reader.fireHyperlinkUpdate(replyEvent);
                 assert clicks.removeFirst().equals("reply17");
                 panel.tabs.setSelectedIndex(2);
-                var document = (HTMLDocument) panel.conversation.getDocument();
-                var link = document.getIterator(HTML.Tag.A);
-                link.next();
-                var event = new HyperlinkEvent(panel.conversation, HyperlinkEvent.EventType.ACTIVATED, null,
-                    link.getAttributes().getAttribute(HTML.Attribute.HREF).toString(), document.getCharacterElement(link.getStartOffset()));
+                var event = link(panel.conversation, "diff/0");
                 panel.conversation.fireHyperlinkUpdate(event);
                 assert clicks.equals(List.of("diff17")) : clicks;
                 var closed = d.threads().getFirst();

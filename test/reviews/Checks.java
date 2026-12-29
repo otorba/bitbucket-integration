@@ -182,6 +182,13 @@ public class Checks {
         assert ReviewDiff.matches(rename, anchor) && ReviewDiff.side(rename, anchor) == Side.LEFT;
         anchor.addProperty("orphaned", true);
         assert !ReviewDiff.matches(rename, anchor);
+        assert !Presentation.threadHtml(comment, 0, message, false, true).contains("Show in diff");
+        anchor.remove("orphaned");
+        assert Presentation.threadHtml(comment, 0, message, false, true).contains("Show in diff");
+        anchor.addProperty("diffType", "RANGE");
+        assert !Presentation.threadHtml(comment, 0, message, false, true).contains("Show in diff");
+        comment.remove("anchor");
+        assert !Presentation.threadHtml(comment, 0, message, false, true).contains("Show in diff");
         class Threads extends ArrayList<com.google.gson.JsonObject> {
             int reads;
             @Override public com.google.gson.JsonObject get(int i) { reads++; return super.get(i); }

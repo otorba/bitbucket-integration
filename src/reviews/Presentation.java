@@ -131,11 +131,14 @@ final class Presentation {
     // Only plugin controls create links. Markdown and metadata are untrusted.
     static String threadHtml(JsonObject thread, int index, String message, boolean inline, boolean authored) {
         var html = new StringBuilder();
-        String path = location(thread);
-        if (!inline && !path.isBlank()) html.append("<p><code>").append(escape(path)).append("</code></p>");
-        if (inline && !object(thread, "anchor").has("line")) html.append("<p><b>File discussion</b></p>");
+        var anchor = thread.get("anchor") instanceof JsonObject a ? a : null;
+        boolean located = !inline && anchor != null && !str(anchor, "path").isBlank();
+        if (located) html.append("<p><code>").append(escape(location(thread))).append("</code></p>");
+        if (inline && !anchor.has("line")) html.append("<p><b>File discussion</b></p>");
         html.append(message).append("<p><a href='reply/").append(index).append("'>Reply</a>");
-        if (!authored && !inline && !path.isBlank()) html.append(" &nbsp; <a href='diff/").append(index).append("'>Show in diff</a>");
+        if (located && !"true".equals(str(anchor, "orphaned"))
+            && !(authored && "RANGE".equals(str(anchor, "diffType"))))
+            html.append(" &nbsp; <a href='diff/").append(index).append("'>Show in diff</a>");
         if (settled(thread)) html.append(" &nbsp; Resolved");
         else if (!authored) html.append(" &nbsp; <a href='resolve/").append(index).append("'>Resolve</a>");
         return html.append("</p>").toString();
