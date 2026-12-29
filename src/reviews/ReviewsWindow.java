@@ -35,8 +35,41 @@ import static reviews.Presentation.*;
 import static reviews.ReviewPanel.label;
 
 public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
+    private static final String PREFIX = "dev.otorba.bitbucket.reviews.";
+    private static final String BADGE = PREFIX + "authorBadge";
+    private static final AuthorBadge badge = new AuthorBadge();
+
+    @Override public void init(@NotNull ToolWindow window) {
+        badge.attach(window);
+        updateBadge(false);
+    }
+
+    private static void updateBadge(boolean reconnect) {
+        var prefs = PropertiesComponent.getInstance();
+        badge.watch(prefs.getBoolean(BADGE, true) ? prefs.getValue(PREFIX + "host", "") : "", reconnect);
+    }
+
+    static String token(String server, char[] supplied) {
+        var credentials = new CredentialAttributes("Bitbucket Reviews — " + Bitbucket.server(server));
+        var safe = PasswordSafe.getInstance();
+        if (supplied != null && supplied.length > 0) {
+            try {
+                var token = new String(supplied).strip();
+                safe.set(credentials, new Credentials("personal-token", token));
+                return token;
+            } finally {
+                Arrays.fill(supplied, '\0');
+            }
+        }
+        var existing = safe.get(credentials);
+        return existing == null ? null : existing.getPasswordAsString();
+    }
+
     @Override public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow window) {
         var session = new Session(project, window);
+        var comments = new JButton();
+        badge.bind(window, comments);
+        session.ui.add(comments, BorderLayout.NORTH);
         var content = ContentFactory.getInstance().createContent(session.ui, "", false);
         content.setDisposer(session);
         window.getContentManager().addContent(content);
@@ -44,7 +77,6 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
     }
 
     private static final class Session implements Disposable {
-        private static final String PREFIX = "dev.otorba.bitbucket.reviews.";
         private final Project project;
         private final ToolWindow window;
         private final PropertiesComponent prefs = PropertiesComponent.getInstance();
@@ -83,6 +115,14 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             window.setAdditionalGearActions(new DefaultActionGroup(
                 new DumbAwareAction("Account…") {
                     @Override public void actionPerformed(@NotNull AnActionEvent e) { if (!busy) configure(); }
+                },
+                new ToggleAction("Comment badge on my PRs") {
+                    @Override public boolean isSelected(@NotNull AnActionEvent e) { return prefs.getBoolean(BADGE, true); }
+                    @Override public void setSelected(@NotNull AnActionEvent e, boolean value) {
+                        prefs.setValue(BADGE, value, true);
+                        updateBadge(false);
+                    }
+                    @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.EDT; }
                 },
                 new ToggleAction("Alerts") {
                     @Override public boolean isSelected(@NotNull AnActionEvent e) { return alerts; }
@@ -226,21 +266,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
         private void connect(String server, char[] supplied) {
             beginRequest();
             ui.status.setText("Opening Bitbucket account…");
-            background(() -> {
-                var credentials = new CredentialAttributes("Bitbucket Reviews — " + Bitbucket.server(server));
-                var safe = PasswordSafe.getInstance();
-                if (supplied != null && supplied.length > 0) {
-                    try {
-                        var token = new String(supplied).strip();
-                        safe.set(credentials, new Credentials("personal-token", token));
-                        return token;
-                    } finally {
-                        Arrays.fill(supplied, '\0');
-                    }
-                }
-                var existing = safe.get(credentials);
-                return existing == null ? null : existing.getPasswordAsString();
-            }, token -> {
+            background(() -> token(server, supplied), token -> {
                 if (token == null || token.isBlank()) {
                     busy = false;
                     ui.status.setText("No saved token for this server. Open Account to enter one.");
@@ -250,6 +276,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 api = new Bitbucket(server, token);
                 host = server;
                 prefs.setValue(PREFIX + "host", host);
+                if (supplied != null) updateBadge(supplied.length != 0);
                 account = notice = "";
                 window.setTitle("");
                 seen.clear();

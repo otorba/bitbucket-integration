@@ -93,8 +93,43 @@ public class Checks {
         }
     }
 
+    private static void authorBadge() {
+        var original = com.intellij.openapi.util.IconLoader.getIcon("/icons/bitbucketReviews.svg", ReviewsWindow.class);
+        var icons = new ArrayList<javax.swing.Icon>();
+        var lifetime = com.intellij.openapi.util.Disposer.newDisposable();
+        var type = com.intellij.openapi.wm.ToolWindow.class;
+        var window = (com.intellij.openapi.wm.ToolWindow) java.lang.reflect.Proxy.newProxyInstance(
+            type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> switch (method.getName()) {
+                case "getIcon" -> original;
+                case "setIcon" -> { icons.add((javax.swing.Icon)args[0]); yield null; }
+                case "getDisposable" -> lifetime;
+                default -> throw new AssertionError(method.getName());
+            });
+        var badge = new AuthorBadge();
+        badge.attach(window);
+        var counts = java.util.Map.of("one", 4, "two", 2);
+        var quiet = new Bitbucket.AuthorCheck(1, counts, java.util.Map.of());
+        badge.apply(quiet);
+        assert icons.isEmpty();
+        badge.apply(new Bitbucket.AuthorCheck(2, counts, java.util.Map.of("one", "First", "two", "Second")));
+        assert icons.size() == 1 && icons.getFirst() instanceof com.intellij.ui.BadgeIcon
+            : "No badge before opening the tool window";
+        var button = new javax.swing.JButton();
+        badge.bind(window, button);
+        assert button.isVisible() && button.getText().contains("2");
+        badge.dismiss("one");
+        badge.apply(quiet);
+        assert icons.size() == 1 && button.getText().contains("1") : "Lost the second unread PR";
+        badge.apply(new Bitbucket.AuthorCheck(3, java.util.Map.of("one", 4), java.util.Map.of()));
+        assert icons.size() == 2 && icons.getLast() == original && !button.isVisible();
+        com.intellij.openapi.util.Disposer.dispose(lifetime);
+        badge.apply(new Bitbucket.AuthorCheck(4, counts, java.util.Map.of("one", "First")));
+        assert icons.size() == 2 : "Updated a closed window";
+    }
+
     public static void main(String[] args) throws Exception {
         reviewIcon();
+        javax.swing.SwingUtilities.invokeAndWait(Checks::authorBadge);
         LocalDate day = LocalDate.of(2026, 12, 28);
         for (String text : new String[]{"**Deadline**\n28.12.26", "2026-12-28", "срок 28 декабря 2026",
                 "Due: December 28, 2026", "```2020-01-01``` 28/12/2026", "01.01.2020\nDeadline: 28-12-26"}) {

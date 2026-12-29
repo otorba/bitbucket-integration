@@ -149,11 +149,13 @@ final class Bitbucket implements AutoCloseable {
                 var pr = item.getAsJsonObject();
                 if (!"OPEN".equals(str(pr, "state")) || !isUser(object(object(pr, "author"), "user"), account)) continue;
                 var repo = object(object(pr, "toRef"), "repository");
-                var path = link(str(object(repo, "project"), "key"), str(repo, "slug"), number(pr, "id"));
+                String project = str(object(repo, "project"), "key"), slug = str(repo, "slug");
+                int id = number(pr, "id");
+                var path = link(project, slug, id);
                 int count = number(object(pr, "properties"), "commentCount");
                 counts.put(path, count);
                 if (previous != null && count > previous.counts.getOrDefault(path, 0))
-                    incoming.put(path, str(pr, "title"));
+                    incoming.put(path, project + "/" + slug + "#" + id + "  " + str(pr, "title"));
             }
         });
         for (var it = incoming.keySet().iterator(); it.hasNext();) {

@@ -158,7 +158,7 @@ final class ServerChecks {
             activities = reply.formatted(own.started() + 1).replace("Alice", "bob");
             start = calls.size();
             var changed = client.authored(own);
-            assert changed.incoming().equals(Map.of(path, "Review plan")) : "Missed a reply on my PR";
+            assert changed.incoming().equals(Map.of(path, "DEMO/repo#44  Review plan")) : "Missed a reply on my PR";
             assert calls.size() == start + 3 && calls.getLast().contains(path + "/activities?");
             assert client.authored(changed).incoming().isEmpty() : "Repeated the same comment";
             authored = mine.replace("OPEN", "MERGED");
