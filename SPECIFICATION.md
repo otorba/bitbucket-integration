@@ -19,7 +19,10 @@ Let a reviewer find assigned Bitbucket Data Center pull requests across reposito
 * Show the number of changed files since the signed-in user’s last Bitbucket review in the queue. Use the same comparison as the diff. Omit counts without a review baseline and show zero immediately for an unchanged tip. Distinguish loading and unavailable counts from confirmed zero. The **New commits** filter includes approved PRs and target-only merges with a count of zero.
 * Load visible rows sequentially after scrolling settles. Cancel obsolete requests when the list changes or is hidden. Reuse successful counts on refresh only for the same server, account, PR, source, target and review commits. Never request file bodies, discussion or builds to calculate a count.
 * Parse numeric dates and English and Russian month names. Prefer dates close to a deadline label. Avoid unrelated dates in code blocks. If several dates have no label, leave the deadline blank.
-* Optional reminders cover due work, commits since the last server review and requests waiting only on the current reviewer with a passing build. Refresh in the background without interrupting the editor.
+* Poll visible queues every 30 seconds and hidden queues with alerts every two minutes. Skip hidden queues without alerts, active diffs and overlapping requests. Back off on failure and retain the ten-minute full refresh.
+* A quiet check reads only dashboard pages. Preserve unchanged rows and the selected review when another PR changes. Revalidate changed rows even inside the cache lifetime. Ignore stale results after navigation or a superseding request.
+* Mark source changes and comment count increases in the queue. Clear the respective indicators on viewing Changes or Commits and Discussion. Keep them independent of the last server review, file progress and local review markers.
+* Optional reminders cover due work, new commits, increases in comment counts and requests waiting only on the current reviewer with a passing build.
 
 Keep the queue near one third of the bottom dock. Stack it above the review in a narrow side dock. Put search and filters above the queue and sorting and visible counts below it. Keep pending and overdue counts independent of active filters. Reserve the status line for connection, progress and errors.
 

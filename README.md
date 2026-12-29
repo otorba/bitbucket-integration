@@ -18,7 +18,17 @@ Review assigned Bitbucket Data Center PRs across repositories in a Rider tool wi
 * **Overview** shows the formatted description. Click the approval count for reviewer names and statuses. Hover over the branch line for the full source revision and over a queue row for its exact deadline and age. **Changes** groups files by directory and shows the previous path for renames. Double-click or press Enter to see the Rider diff between the effective comparison base and reviewed head. For Markdown, **Preview Markdown** shows the rendered result, or the previous content for a deletion. Remote images, scripts and active links are stripped. **Commits** lists commit messages.
 * **Discussion** hides resolved threads by default. Read replies below each comment and choose **Show in diff**, **Reply** or **Resolve** on the thread. **Review → Comment** opens a general comment. The same menu contains voting, copy link and browser actions. For a file or line, use **File / line comment** or the diff toolbar action. Confirm the path, one-based source line and line type. Use ADDED for new lines, CONTEXT for unchanged lines on the right, REMOVED for deleted lines on the left, or 0 for a file comment. The diff action preselects the line when Rider supplies a matching editor. A blocking task counts toward Bitbucket's task gate.
 * **Save draft** keeps the comment in Rider. **Post now** sends just that comment immediately. Votes and resolution prompt for confirmation. Each write rechecks the signed-in user, open state, reviewer assignment, source and target commits, draft flag and prior reviewer status. These checks and the write are separate REST requests. Refresh after an ambiguous error before retrying. No automatic merging or branch changes occur.
-* **Tool window options → Alerts** opts into Rider notifications for due reviews, pushes after a review and last-reviewer requests with passing builds. Checks run every ten minutes while the tool window is visible or alerts are enabled, after opening it in a project. Deduplication lasts for that window session.
+* **Tool window options → Alerts** opts into Rider notifications for new commits, increases in the comment count, due reviews and last-reviewer requests with passing builds.
+
+## Finding new activity
+
+Once the queue has loaded, Rider checks the reviewer dashboard every **30 seconds** while the tool window is visible. With the window hidden it checks every **two minutes** if Alerts is enabled and pauses otherwise. Checks wait while a diff is open or a request is busy. Repeated failures increase the interval up to ten minutes.
+
+* **New comments** marks an increase in Bitbucket’s dashboard comment count since the previous check. Open **Discussion** to clear the indicator. Edits or a deletion and addition with the same net count may go unmarked.
+* **New commits** marks a changed source commit. Open **Changes** or **Commits** to clear the indicator. The **New commits** filter and file counts still use your last Bitbucket review.
+* These indicators belong to the current session. Viewing a tab never posts anything or changes your review status.
+
+A quiet check requests one GET per dashboard page. Rider keeps the current review open when another PR changes. A full refresh every ten minutes also checks Jira, builds and the selected discussion. **Refresh reviews** runs that check immediately.
 
 ## Work through a diff
 
@@ -72,7 +82,7 @@ All example values are fictional. You can list multiple servers. Each profile is
 
 Return to a recently opened PR to see its cached details immediately. Rider remembers the tab, **Show resolved**, scroll positions, selected files and expanded folders for the ten most recent revisions. It restores **Since my last review** while the comparison is cached. Full and incremental comparisons have separate file selections.
 
-After 30 seconds or a queue refresh, selecting a cached PR also checks the PR, discussion and build in the background. **Refresh reviews** does this for the selected PR right away. An unchanged revision reuses the commits and file list. A new source, target or review commit requires a new comparison. Writes still check current server state.
+After 30 seconds or a full queue refresh, selecting a cached PR also checks the PR, discussion and build in the background. **Refresh reviews** does this for the selected PR right away. An unchanged revision reuses the commits and file list. A new source, target or review commit requires a new comparison. Writes still check current server state.
 
 If the PR or your reviewer status changes between loading the queue and opening the review, Rider refreshes the queue once and reopens the PR if it is still visible. Switching away cancels the reopen. If the refreshed entry still disagrees with Bitbucket, Rider stops and shows the error. This recovery never retries comments, votes or other writes.
 
@@ -87,7 +97,7 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.1
+## Scope of 0.6.2
 
 Rider creates the file tree, commit text and discussion view when you first use them. The tab counts are available as soon as the PR finishes loading. Opening a diff from a discussion also prepares the file tree for navigation. Switching PRs cancels obsolete loads and releases the previous review’s documents. Markdown previews download only the displayed revision.
 
