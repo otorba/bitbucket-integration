@@ -169,10 +169,20 @@ final class ServerChecks {
             assert client.file(d, move).equals(new Bitbucket.FilePair("before", "after"));
             assert client.file(d, move).equals(new Bitbucket.FilePair("before", "after"));
             assert calls.size() - start == 2 : "Preview and two diffs downloaded " + (calls.size() - start) + " file bodies";
+            start = calls.size();
+            assert client.countSinceReview(d.pull()) == 1;
             var range = client.sinceReview(d, ignored -> {});
+            assert client.sinceReview(d, ignored -> {}).files().equals(range.files());
+            assert calls.size() - start == 2 : "Queue count and two comparisons took " + (calls.size() - start) + " reads";
             start = calls.size();
             assert client.file(range, range.files().getFirst()).equals(new Bitbucket.FilePair("last reviewed", "after"));
             assert calls.size() == start + 1 : "Expected only the other base";
+            client.clearCaches();
+            rangeSize = 2500;
+            assert client.countSinceReview(d.pull()) == rangeSize && client.cachedRange(d) == null;
+            var large = client.sinceReview(d, ignored -> {});
+            assert large.files().size() == rangeSize && client.cachedRange(d).files() == large.files();
+            rangeSize = 0;
         }
     }
 
@@ -516,7 +526,7 @@ final class ServerChecks {
             assert defaults.version().equals("train/blue");
             Path config = Files.createDirectories(home.resolve(".config/bitbucket-reviews")).resolve("servers.json");
             String profile = """
-                {"%s":{"versionPrefix":"train/","jira":true,"priorities":["Urgent","Critical|High"],
+                {"%s":{"versionPrefix":"train/","comparisonCacheMiB":0,"jira":true,"priorities":["Urgent","Critical|High"],
                     "qaTypes":["Story"],"testedStatuses":["Accepted","7"],
                     "testRequiredField":"customfield_12","validationField":"customfield_34","validationOption":"8"}}
                 """;

@@ -23,6 +23,9 @@ final class Bitbucket implements AutoCloseable {
     private final String host, token;
     private final ReadCache<String, String> bodies = new ReadCache<>(512, 32L << 20,
         (url, text) -> 192L + 2L * (url.length() + text.length()));
+    private record Range(int count, List<Change> files) {}
+    private final ReadCache<Revision, Range> ranges = new ReadCache<>(128, 8L << 20,
+        (key, value) -> value.files == null ? 512 : fileBytes(value.files));
     private String account;
     private final ReadCache<Revision, Overview> reviews = new ReadCache<>(10, 16L << 20, (key, value) -> value.bytes());
     private final ExecutorService reads = Executors.newFixedThreadPool(3, Thread.ofVirtual().factory());
@@ -50,6 +53,7 @@ final class Bitbucket implements AutoCloseable {
     void clearCaches() {
         bodies.clear();
         reviews.clear();
+        ranges.clear();
     }
 
     private static String encode(String part) {
@@ -78,6 +82,7 @@ final class Bitbucket implements AutoCloseable {
         } finally {
             // Even a lost response may have changed the remote review.
             reviews.invalidate(p.revision);
+            ranges.invalidate(p.revision);
         }
     }
 
@@ -140,6 +145,7 @@ final class Bitbucket implements AutoCloseable {
         }
         bodies.limits(512, settings.fileCacheBytes);
         reviews.limits(settings.cachedReviews, settings.reviewCacheBytes);
+        ranges.limits(128, settings.comparisonCacheBytes);
         var pulls = new ArrayList<Pull>();
         var keys = new LinkedHashSet<String>();
         pages(API + "/dashboard/pull-requests?state=OPEN&role=REVIEWER", 100, page -> {
@@ -360,29 +366,49 @@ final class Bitbucket implements AutoCloseable {
         return !p.lastReviewed.isEmpty() && p.lastReviewed.equals(ancestor[0]);
     }
 
-    // Queue counts use the dashboard revisions and discard all temporary comparison data.
+    // Keep small comparisons for the Changes tab. Bound speculative work for large queue rows.
+    private static final int QUEUE_FILE_LIMIT = 2048;
+
     int countSinceReview(Pull p) throws IOException, InterruptedException {
-        if (commits(p, null)) return rangeFiles(p, null, ignored -> {});
-        var files = new ArrayList<Change>();
-        String base = fullChanges(p, files, true);
-        return compareReviews(p, base, files, null, ignored -> {});
+        return ranges.get(p.revision, () -> {
+            var review = cached(p);
+            if (review != null ? review.data.linearSinceReview : commits(p, null))
+                return rangeFiles(p, true, ignored -> {});
+            var current = review != null ? review.data.files : new ArrayList<Change>();
+            String base = review != null ? review.data.from : fullChanges(p, current, true);
+            return compareReviews(p, base, current, true, ignored -> {});
+        }).count;
     }
 
-    Details sinceReview(Details full, IntConsumer progress) throws IOException, InterruptedException {
-        var current = check(full.pull);
-        if (current.lastReviewed.isBlank()) throw new IllegalStateException("No previous Bitbucket review recorded.");
-        if (!current.lastReviewed.equals(full.pull.lastReviewed))
-            throw new IllegalStateException("Your last review changed. Refresh first.");
-        if (!current.newCommits)
-            return new Details(current, current.head, current.head, List.of(), full.threads, full.commits, full.build, true);
-        var files = new ArrayList<Change>();
-        if (full.linearSinceReview) rangeFiles(current, files, progress);
-        else compareReviews(current, full.from, full.files, files, progress);
-        return new Details(current, current.lastReviewed, current.head, files, full.threads, full.commits, full.build,
+    Details cachedRange(Details full) {
+        var range = ranges.peek(full.pull.revision);
+        return range == null || range.files == null ? null : comparison(full, range);
+    }
+
+    private Details comparison(Details full, Range range) {
+        var p = full.pull;
+        return new Details(p, p.lastReviewed, p.head, range.files, full.threads, full.commits, full.build,
             full.linearSinceReview);
     }
 
-    private int compareReviews(Pull p, String base, List<Change> current, List<Change> files, IntConsumer progress)
+    Details sinceReview(Details full, IntConsumer progress) throws IOException, InterruptedException {
+        Range range = null;
+        do {
+            // A concurrent queue load may return just the count for a large PR.
+            range = ranges.get(full.pull.revision, range, () -> {
+                var current = check(full.pull);
+                if (current.lastReviewed.isBlank()) throw new IllegalStateException("No previous Bitbucket review recorded.");
+                if (!current.lastReviewed.equals(full.pull.lastReviewed))
+                    throw new IllegalStateException("Your last review changed. Refresh first.");
+                if (!current.newCommits) return new Range(0, List.of());
+                if (full.linearSinceReview) return rangeFiles(current, false, progress);
+                return compareReviews(current, full.from, full.files, false, progress);
+            });
+        } while (range.files == null);
+        return comparison(full, range);
+    }
+
+    private Range compareReviews(Pull p, String base, List<Change> current, boolean queue, IntConsumer progress)
         throws IOException, InterruptedException {
         // Both immutable revisions are in the source repo, including the effective base of a fork PR.
         // Comparing the reviewed tip against that base excludes files inherited from the target.
@@ -414,6 +440,7 @@ final class Bitbucket implements AutoCloseable {
             }
         }
 
+        var files = queue && current.size() + previous.size() > QUEUE_FILE_LIMIT ? null : new ArrayList<Change>();
         int count = 0;
         for (var file : current) {
             var old = previous.remove(file.path);
@@ -438,7 +465,7 @@ final class Bitbucket implements AutoCloseable {
             }
             files.add(new Change(type, after, before, p.lastReviewed, p.head, "", false));
         }
-        if (files == null) return count + previous.size();
+        if (files == null) return new Range(count + previous.size(), null);
         // A reverted change disappears from the current PR but still needs to be reviewed.
         for (var old : previous.values()) {
             String type = switch (old.type) {
@@ -448,7 +475,7 @@ final class Bitbucket implements AutoCloseable {
             };
             files.add(new Change(type, old.origin(), old.path, p.lastReviewed, p.head, "", false));
         }
-        return files.size();
+        return new Range(files.size(), files);
     }
 
     private String fullChanges(Pull p, List<Change> files, boolean compareContent) throws IOException, InterruptedException {
@@ -457,16 +484,17 @@ final class Bitbucket implements AutoCloseable {
         });
     }
 
-    private int rangeFiles(Pull p, List<Change> files, IntConsumer progress) throws IOException, InterruptedException {
+    private Range rangeFiles(Pull p, boolean queue, IntConsumer progress) throws IOException, InterruptedException {
+        var files = new ArrayList<Change>();
         int[] count = {0};
         changePages(p, p.lastReviewed, values -> {
-            if (files != null) {
+            if (!queue || count[0] + values.size() <= QUEUE_FILE_LIMIT) {
                 for (var item : values) files.add(Change.read(item.getAsJsonObject(), p.lastReviewed, p.head, false));
             }
             count[0] += values.size();
             progress.accept(count[0]);
         });
-        return count[0];
+        return new Range(count[0], files.size() == count[0] ? files : null);
     }
 
     private String changePages(Pull p, String since, Consumer<JsonArray> consume) throws IOException, InterruptedException {

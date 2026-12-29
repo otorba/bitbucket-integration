@@ -150,6 +150,12 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 return;
             }
             var client = api;
+            var cached = client.cachedRange(full);
+            if (cached != null) {
+                ui.comparison(cached, prefs.getList(progressKey(full.pull(), true)));
+                ui.status.setText(notice);
+                return;
+            }
             loading = background(() -> client.sinceReview(full, count -> onUi(() -> {
                 if (ticket == selection) ui.loadingChanges(count);
             })), result -> {
