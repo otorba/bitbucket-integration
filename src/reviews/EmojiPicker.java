@@ -36,6 +36,12 @@ final class EmojiPicker extends JOptionPane {
         GLYPHS.put("bug", "🐛");
         GLYPHS.put("bulb", "💡");
         GLYPHS.put("robot", "🤖");
+        GLYPHS.put("sparkles", "✨");
+        GLYPHS.put("ok_hand", "👌");
+        GLYPHS.put("wave", "👋");
+        GLYPHS.put("laughing", "😆");
+        GLYPHS.put("confused", "😕");
+        GLYPHS.put("sob", "😭");
     }
 
     static String glyph(String name) {

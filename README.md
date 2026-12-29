@@ -46,7 +46,7 @@ A quiet check requests one GET per dashboard page. Rider keeps the current revie
 
 ## Emoji and reactions
 
-* Choose **Emoji…** in a comment, reply or draft editor to insert one of 24 common emoji at the caret or replace a selection. You can also paste Unicode emoji. Rider displays familiar shortcodes such as `:robot:` and `:thumbsup:` in Markdown prose and leaves code samples unchanged.
+* Choose **Emoji…** in a comment, reply or draft editor to insert one of 30 common emoji at the caret or replace a selection. You can also paste Unicode emoji. Rider displays familiar shortcodes such as `:robot:`, `:sparkles:` and `:thumbsup:` in Markdown prose and leaves code samples unchanged.
 * In **Discussion** or beside the code, choose **React** next to a comment or a nested reply. The counts come from the PR activity feed. The picker highlights your reactions. Select one to remove it or choose another to add it. Check the comment number and confirm the change. **Cancel** sends nothing.
 * Reactions use Bitbucket Data Center’s `comment-likes` endpoint. They apply immediately after confirmation, independently of replies, drafts and votes. Available reactions can vary by server.
 

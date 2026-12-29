@@ -28,7 +28,7 @@ final class ServerChecks {
         """;
     private static final String THREAD = """
         {"isLastPage":true,"values":[{"action":"COMMENTED","commentAction":"ADDED",
-          "commentAnchor":{"path":"plan.md","line":2},"comment":{"id":17,"version":3,"text":"Question","author":{"displayName":"Bob"},
+          "commentAnchor":{"path":"plan.md","line":2},"comment":{"id":17,"version":3,"text":"Question\\n\\n*[:sparkles: Generated note]*","author":{"displayName":"Bob"},
           "comments":[{"id":18,"text":"Yes :robot:","author":{"displayName":"Alice"},
             "properties":{"reactions":[
               {"emoticon":{"shortcut":"thumbsup","url":"https://invalid.example/icon"},"users":[{"name":"bob"},{"slug":"ALICE"}]},
@@ -261,6 +261,8 @@ final class ServerChecks {
             var inline = (javax.swing.JScrollPane) panel.inlineThread(changes, 0);
             var reader = (javax.swing.JEditorPane) inline.getViewport().getView();
             assert !reader.getText().contains("Show in diff") && !reader.getText().contains("Resolve");
+            assert !reader.getText().contains(":sparkles:") && review.discussion().messages[0].contains("✨")
+                : "Inline comment displayed literal :sparkles: instead of ✨";
             reader.fireHyperlinkUpdate(link(reader, "react/0/0"));
             assert actions.removeLast().equals("react");
             reader.fireHyperlinkUpdate(link(reader, "reply/0"));
