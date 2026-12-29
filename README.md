@@ -150,6 +150,8 @@ The shell scripts use the local Rider SDK and bundled JBR on macOS, plus zip, un
 
 The build compiles Java 21 classes, tests the packaged JAR with a loopback HTTP fixture and headless Swing controls, then writes the ZIP. The smoke script loads classes against Rider's boot libraries and starts a separate headless Rider profile under `build/`. Its test-only starter is excluded from the ZIP. If that profile lacks a license, it reports discovery and skips the in-IDE factory check. Neither script uses a real Bitbucket token or posts live reviews.
 
+While developing, run specific suites with `./build.sh --test Switching LargeDiff`. This compiles the current code and runs only the named suites, leaving the installable ZIP untouched. The [test guide](test/README.md) maps each feature to the production code and suites that cover it.
+
 ### Performance checks
 
 Run `./build.sh` with the same Rider runtime when comparing changes. The synthetic checks report queue layout for 500 rows, Overview with 9,000 files, 80 threads and 1,000 commits, file navigation, comment matching, draft counts, batch previews and bounded HTTP reads. Assertions cover request counts, renderer calls, lazy tab content and the number of candidate threads examined per diff.
