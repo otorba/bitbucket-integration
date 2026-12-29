@@ -26,6 +26,12 @@ Let a reviewer find assigned Bitbucket Data Center pull requests across reposito
 
 Keep the queue near one third of the bottom dock. Stack it above the review in a narrow side dock. Put search and filters above the queue and sorting and visible counts below it. Keep pending and overdue counts independent of active filters. Reserve the status line for connection, progress and errors.
 
+## Authored PR comment badge
+
+* With a saved account, check open authored PRs before opening the tool window. Share one check across projects every two minutes. Stop when disabled or the last window closes. Reset when the account changes and ignore late results.
+* Use the authenticated username or slug and the destination repository plus PR number. Establish a quiet baseline, inspect activity only on count increases and include replies on older threads. Ignore self-comments, reviewer assignments, votes and commits.
+* Show one dot while any PR has unread feedback. Open a PR from the badge menu to clear its indicator or dismiss all locally. Remove closed PRs. Do not retain comment bodies, load diffs, check builds or query Jira for the badge.
+
 ## Server profiles
 
 The HTTPS URL comes from the user's account settings. Store the personal token in Rider Password Safe, scoped to that server. A project cannot supply the destination or override authentication. The [local profile format](README.md#optional-server-profiles) controls target grouping, priority order and Jira QA checks. Only use the matching profile, and keep the inbox usable when Jira is unavailable.

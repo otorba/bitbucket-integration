@@ -20,7 +20,15 @@ Review assigned Bitbucket Data Center PRs across repositories in a Rider tool wi
 * **Save draft** keeps the comment in Rider. **Post now** sends just that comment immediately. Votes and resolution prompt for confirmation. Each write rechecks the signed-in user, open state, reviewer assignment, source and target commits, draft flag and prior reviewer status. These checks and the write are separate REST requests. Refresh after an ambiguous error before retrying. No automatic merging or branch changes occur.
 * **Tool window options → Alerts** opts into Rider notifications for new commits, increases in the comment count, due reviews and last-reviewer requests with passing builds.
 
-## Finding new activity
+## Comments on PRs you authored
+
+An orange dot on the Bitbucket Reviews icon means someone else added a comment or reply to one of your open PRs. Open **New comments on my PRs** in the tool window to see the affected PRs. Selecting one opens it in Bitbucket and clears its local indicator. **Dismiss all** clears all indicators. Opening the tool window alone leaves the dot in place. PRs assigned to you as a reviewer never trigger this dot.
+
+**Tool window options → Comment badge on my PRs** is on by default and independent of **Alerts**. With a saved account, one background check runs across all open Rider projects every two minutes, even before you open the tool window. The first successful check establishes a baseline. Each quiet check reads one page at a time from the author dashboard. Only increases in comment count trigger activity reads. Failures back off to ten minutes.
+
+The dot is local to this Rider session. Reading a PR in another app does not clear it. Edits and additions offset by deletions between checks may go unnoticed.
+
+## Finding new activity in assigned reviews
 
 Once the queue has loaded, Rider checks the reviewer dashboard every **30 seconds** while the tool window is visible. With the window hidden it checks every **two minutes** if Alerts is enabled and pauses otherwise. Checks wait while a diff is open or a request is busy. Repeated failures increase the interval up to ten minutes.
 
@@ -97,7 +105,7 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.3
+## Scope of 0.6.4
 
 Look for the speech bubble with a checkmark in Rider’s tool window bar to open Bitbucket Reviews.
 
