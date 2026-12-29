@@ -4,10 +4,31 @@ import java.util.*;
 
 final class ServerAddressChecks {
     static void run() throws Exception {
-        assert Bitbucket.server("https://example.org/stash/").equals("https://example.org/stash");
+        whenServerHasTrailingSlash_preservesContextPath();
+        whenAddressIsUnsafe_rejectsServer();
+    }
+
+    private static void whenServerHasTrailingSlash_preservesContextPath() throws Exception {
+        // Arrange
+        String url = "https://example.org/stash/";
+
+        // Act
+        var server = Bitbucket.server(url);
+
+        // Assert
+        assert server.equals("https://example.org/stash");
+    }
+
+    private static void whenAddressIsUnsafe_rejectsServer() throws Exception {
         for (String invalid : List.of("http://example.org", "https://a@example.org", "https://example.org/?token")) {
-            try { Bitbucket.server(invalid); throw new AssertionError(invalid); }
-            catch (IllegalArgumentException expected) { }
+            // Arrange
+            String address = invalid;
+
+            // Act
+            var failure = Checks.rejection(IllegalArgumentException.class, () -> Bitbucket.server(address));
+
+            // Assert
+            assert failure.getMessage().contains("HTTPS server URL") : address;
         }
     }
 }
