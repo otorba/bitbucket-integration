@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+if (( $# )) && [[ "$1" != --test || $# -lt 2 ]]; then
+  echo "Usage: ./build.sh [--test Suite ...]" >&2
+  exit 2
+fi
 sdk="${RIDER_HOME:-$HOME/Applications/Rider.app/Contents}"
 jdk="${JDK_HOME:-$sdk/jbr/Contents/Home}"
 if [[ ! -x "$jdk/bin/javac" || ! -d "$sdk/lib" ]]; then
@@ -18,12 +22,14 @@ mkdir -p "$work/classes/META-INF" "$work/classes/icons"
 cp resources/META-INF/plugin.xml "$work/classes/META-INF/"
 cp resources/icons/*.svg "$work/classes/icons/"
 (cd "$work/classes" && zip -q -r "$work/BitbucketReviews/lib/bitbucket-reviews.jar" .)
-compile -d "$work/tests" test/reviews/*.java
+compile -d "$work/tests" test/*/reviews/*.java
+mkdir -p "$work/home"
 # Native Rider controls use the same Swing access and JNA dispatch library as the IDE.
 "$jdk/bin/java" --add-opens=java.desktop/javax.swing=ALL-UNNAMED \
   --add-opens=java.desktop/javax.swing.plaf.basic=ALL-UNNAMED --enable-native-access=ALL-UNNAMED \
   "-Djna.boot.library.path=$sdk/lib/jna/aarch64:$sdk/lib/jna/amd64" -Djava.awt.headless=true -ea \
-  -cp "$work/tests:$work/BitbucketReviews/lib/*:$sdk/lib/*" reviews.Checks
+  "-Duser.home=$work/home" -cp "$work/tests:$work/BitbucketReviews/lib/*:$sdk/lib/*" reviews.Checks "${@:2}"
+if (( $# )); then exit 0; fi
 (cd "$work" && zip -qr BitbucketReviews.zip BitbucketReviews)
 mv "$work/BitbucketReviews.zip" build/
 echo "Built $PWD/build/BitbucketReviews.zip"
