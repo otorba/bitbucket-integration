@@ -235,13 +235,9 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             } else if ("diff".equals(action)) {
                 if (ui.since.isSelected() && ui.selected == ui.full) return;
                 var anchor = object(thread, "anchor");
-                for (var c : ui.selected.files()) {
-                    if (ReviewDiff.matches(c, anchor)) {
-                        view(c, false, number(anchor, "line"), ReviewDiff.side(c, anchor) == Side.LEFT);
-                        return;
-                    }
-                }
-                ui.status.setText("This thread refers to a file outside the current changes.");
+                var file = ui.fileForAnchor(anchor);
+                if (file == null) ui.status.setText("This thread refers to a file outside the current changes.");
+                else view(file, false, Math.max(1, number(anchor, "line")), ReviewDiff.side(file, anchor) == Side.LEFT);
             }
         }
 

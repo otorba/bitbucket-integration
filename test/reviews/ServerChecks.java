@@ -230,6 +230,16 @@ final class ServerChecks {
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             panel.authorTab(changes);
             assert actions.equals(List.of("diff")) && panel.tabs.getSelectedIndex() == 2;
+            var anchor = Pull.object(parent, "anchor");
+            var target = panel.fileForAnchor(anchor);
+            assert target == changes.files().get(1) && Pull.number(anchor, "line") == 2;
+            assert ReviewDiff.side(target, anchor) == com.intellij.diff.util.Side.RIGHT;
+            var old = JsonParser.parseString("""
+                {"path":"old.md","fileType":"FROM","line":1}
+                """).getAsJsonObject();
+            assert panel.fileForAnchor(old) == changes.files().getFirst();
+            old.addProperty("orphaned", true);
+            assert panel.fileForAnchor(old) == null;
             assert panel.tabs.indexOfTab("Changes (3)") == 1;
             panel.conversation.fireHyperlinkUpdate(link(panel.conversation, "diff/0"));
             assert actions.equals(List.of("diff", "diff")) && requests.isEmpty();
@@ -955,7 +965,13 @@ final class ServerChecks {
         panel.display(List.of(d.pull()));
         panel.queue.setSelectedIndex(0);
         var threads = Collections.nCopies(80, d.threads().getFirst());
-        var large = new Bitbucket.Details(d.pull(), d.from(), d.to(), files, threads,
+        class CountedFiles extends AbstractList<Bitbucket.Change> {
+            int reads;
+            public int size() { return files.size(); }
+            public Bitbucket.Change get(int i) { reads++; return files.get(i); }
+        }
+        var counted = new CountedFiles();
+        var large = new Bitbucket.Details(d.pull(), d.from(), d.to(), counted, threads,
             Collections.nCopies(1000, "abcd   Author\nMessage"), d.build(), d.linearSinceReview());
         var messages = new Presentation.Discussion(threads);
         bytes = bean.getCurrentThreadAllocatedBytes();
@@ -972,6 +988,15 @@ final class ServerChecks {
         panel.tabs.setSelectedIndex(3);
         assert panel.commits.getText().contains("Message");
         panel.ensureFiles(); // Open a diff from outside the Changes tab.
+        var anchor = Pull.object(Bitbucket.commentBody("Check", false, null, files.getLast(), 1, "ADDED"), "anchor");
+        assert panel.fileForAnchor(anchor) == files.getLast();
+        counted.reads = 0;
+        bytes = bean.getCurrentThreadAllocatedBytes();
+        start = System.nanoTime();
+        for (int i = 0; i < 100; i++) assert panel.fileForAnchor(anchor) == files.getLast();
+        System.out.printf(Locale.ROOT, "100 jumps to the last of 9,000 files: %.3f ms, %,d bytes allocated on EDT%n",
+            (System.nanoTime() - start) / 1e6, bean.getCurrentThreadAllocatedBytes() - bytes);
+        assert counted.reads == 0 : "Repeated jumps scanned " + counted.reads + " file entries";
         assert panel.files.reviewed(files.getFirst());
         panel.files.select(files.getLast());
         panel.tabs.setSelectedIndex(0);

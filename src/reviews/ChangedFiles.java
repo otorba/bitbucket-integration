@@ -1,5 +1,6 @@
 package reviews;
 
+import com.google.gson.JsonObject;
 import com.intellij.icons.AllIcons;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.ui.*;
@@ -38,7 +39,8 @@ final class ChangedFiles extends CheckboxTreeBase {
         Change file() { return (Change) getUserObject(); }
     }
 
-    private Map<Change, FileNode> nodes = Map.of();
+    private Map<String, FileNode> nodes = Map.of();
+    private Map<String, Change> renamed;
     private FileNode[] order = new FileNode[0];
     private final BitSet reviewed = new BitSet();
 
@@ -98,22 +100,32 @@ final class ChangedFiles extends CheckboxTreeBase {
         return node != null && node.getUserObject() instanceof Change file ? file : null;
     }
 
+    Change fileForAnchor(JsonObject anchor) {
+        String path = Pull.str(anchor, "path");
+        if (renamed != null) {
+            var old = renamed.get(path);
+            if (old != null && ReviewDiff.matches(old, anchor)) return old;
+        }
+        var node = nodes.get(path);
+        return node != null && ReviewDiff.matches(node.file(), anchor) ? node.file() : null;
+    }
+
     void select(Change file) {
-        var path = new TreePath(nodes.get(file).getPath());
+        var path = new TreePath(nodes.get(file.path()).getPath());
         setSelectionPath(path);
         if (isShowing()) scrollPathToVisible(path);
     }
 
-    boolean reviewed(Change file) { return nodes.get(file).isChecked(); }
+    boolean reviewed(Change file) { return nodes.get(file.path()).isChecked(); }
 
-    void setReviewed(Change file, boolean value) { setNodeState(nodes.get(file), value); }
+    void setReviewed(Change file, boolean value) { setNodeState(nodes.get(file.path()), value); }
 
     boolean hasNext(Change current) {
         return nextAfter(current) != null;
     }
 
     Change nextAfter(Change current) {
-        int position = current == null ? -1 : nodes.get(current).position;
+        int position = current == null ? -1 : nodes.get(current.path()).position;
         int next = reviewed.nextClearBit(position + 1);
         if (next >= order.length) next = reviewed.nextClearBit(0);
         return next < order.length && next != position ? order[next].file() : null;
@@ -140,6 +152,7 @@ final class ChangedFiles extends CheckboxTreeBase {
     void display(Details d, List<String> saved, Position position) {
         int size = d == null ? 0 : d.files().size();
         nodes = HashMap.newHashMap(size);
+        renamed = null;
         order = new FileNode[size];
         reviewed.clear();
         var root = new CheckedTreeNode();
@@ -156,7 +169,11 @@ final class ChangedFiles extends CheckboxTreeBase {
                 });
                 var node = new FileNode(file);
                 node.setChecked(paths.contains(file.path()));
-                nodes.put(file, node);
+                nodes.put(file.path(), node);
+                if (!file.oldPath().equals(file.path())) {
+                    if (renamed == null) renamed = new HashMap<>();
+                    renamed.putIfAbsent(file.oldPath(), file);
+                }
                 parent.add(node);
             }
         }

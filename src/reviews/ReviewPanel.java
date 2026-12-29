@@ -567,6 +567,11 @@ final class ReviewPanel extends JPanel {
         }
     }
 
+    Change fileForAnchor(JsonObject anchor) {
+        ensureFiles();
+        return files.fileForAnchor(anchor);
+    }
+
     // A discussion link can open a diff before the Changes tab is visited.
     void ensureFiles() {
         if (pendingChecks == null) return;
