@@ -129,9 +129,11 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.12
+## Scope of 0.6.13
 
 Look for the speech bubble with a checkmark in Rider’s tool window bar to open Bitbucket Reviews.
+
+Long PR titles stay inside the queue so they cannot cover the file list and intercept clicks. Hover over a row to read the full title.
 
 Rider creates the file tree, commit text and discussion view when you first use them. Assigned reviews show tab counts as soon as the PR finishes loading. Opening a diff from a discussion also prepares the file tree for navigation. Switching PRs cancels obsolete loads and releases the previous review’s documents. Markdown previews download only the displayed revision.
 
