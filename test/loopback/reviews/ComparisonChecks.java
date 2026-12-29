@@ -7,23 +7,28 @@ import static reviews.ReviewSamples.*;
 final class ComparisonChecks {
     // Each queue count and each opened comparison gets its own client and revision cache.
     static void run() throws Exception {
-        queueCounts();
-        changesSinceReview();
-        largeRange();
-        mismatchedBase();
-        reviewedHead();
-        noPreviousReview();
-        excludesTargetChanges();
-        readsOnlyReviewedSide();
-        pagedRevert();
-        malformedPage();
-        targetOnlyMerge();
-        staleReview();
-        revertsAndConflictResolution();
-        renamedAdditionAndModeChange();
+        whenCountingFiles_readsOnlyComparisonPages();
+        whenOpeningRange_returnsFilesSinceReview();
+        whenReadingRangeFile_usesReviewedAndCurrentVersions();
+        whenCommentingOnRange_matchesOnlyThatComparison();
+        whenRangeSpansPages_preservesFileOrderAndProgress();
+        whenBaseDiffers_rejectsQueueCount();
+        whenBaseDiffers_rejectsRange();
+        whenHeadIsReviewed_returnsNoFiles();
+        whenFirstReview_rejectsComparison();
+        whenTargetIsMerged_showsOnlyNewReviewChanges();
+        whenCurrentFilesAreLoaded_fetchesOnlyReviewedSide();
+        whenRevertSpansPages_includesRevertedFile();
+        whenPageIsMalformed_rejectsCount();
+        whenOnlyTargetChanged_returnsNoFiles();
+        whenLastReviewChanges_rejectsObsoleteComparison();
+        whenConflictIsResolved_includesResolutionAndReverts();
+        whenFileMoves_tracksRenameAndModeChange();
+        whenReadingRenamedFile_loadsBothPaths();
+        whenCommentingOnRename_preservesBothPaths();
     }
 
-    private static void queueCounts() throws Exception {
+    private static void whenCountingFiles_readsOnlyComparisonPages() throws Exception {
         record Case(String name, java.util.function.Consumer<Loopback> arrange, int files, int reads) {}
         for (var row : List.of(
                 new Case("linear", site -> {}, 1, 2),
@@ -34,10 +39,15 @@ final class ComparisonChecks {
                 new Case("conflict", ComparisonChecks::conflict, 5, 3),
                 new Case("rename", ComparisonChecks::rename, 2, 3))) {
             try (var site = new Loopback()) {
+                // Arrange
                 row.arrange.accept(site);
                 var pull = site.assigned();
                 int start = site.calls.size();
+
+                // Act
                 int count = site.api.countSinceReview(pull);
+
+                // Assert
                 var reads = site.calls.subList(start, site.calls.size());
                 assert count == row.files : row.name + " expected " + row.files + " files, got " + count;
                 assert reads.size() == row.reads && reads.stream().allMatch(call -> call.startsWith("GET ") &&
@@ -46,77 +56,140 @@ final class ComparisonChecks {
         }
     }
 
-    private static void changesSinceReview() throws Exception {
+    private static void whenOpeningRange_returnsFilesSinceReview() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             var p = site.assigned();
             var d = api.details(p);
             var counts = new ArrayList<Integer>();
+
+            // Act
             var since = api.sinceReview(d, counts::add);
+
+            // Assert
             assert counts.equals(List.of(1)) : "No file counts while loading the range: " + counts;
             assert since.from().equals("old") && since.files().size() == 1
                 : "Expected a range from old with one file, got " + since.from() + " with " + since.files().size();
-            var incremental = since.files().getFirst();
-            assert api.file(since, incremental).equals(new Bitbucket.FilePair("last reviewed", "after"));
-            var rangeBody = Bitbucket.commentBody("range", false, null, incremental, 2, "REMOVED");
-            var rangeAnchor = Pull.object(rangeBody, "anchor");
-            assert Pull.str(rangeAnchor, "diffType").equals("RANGE");
-            assert Pull.str(rangeAnchor, "fromHash").equals("old") && Pull.str(rangeAnchor, "toHash").equals("head");
-            assert ReviewDiff.matches(incremental, rangeAnchor) && !ReviewDiff.matches(d.files().getFirst(), rangeAnchor);
-            assert !ReviewDiff.matches(incremental, Pull.object(Bitbucket.commentBody("previous", false, null,
-                d.files().getFirst(), 2, "REMOVED"), "anchor"));
         }
     }
 
-    private static void largeRange() throws Exception {
+    private static void whenReadingRangeFile_usesReviewedAndCurrentVersions() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
+            var full = site.api.details(site.assigned());
+            var since = site.api.sinceReview(full, ignored -> {});
+
+            // Act
+            var content = site.api.file(since, since.files().getFirst());
+
+            // Assert
+            assert content.equals(new Bitbucket.FilePair("last reviewed", "after"));
+        }
+    }
+
+    private static void whenCommentingOnRange_matchesOnlyThatComparison() throws Exception {
+        try (var site = new Loopback()) {
+            // Arrange
+            var d = site.api.details(site.assigned());
+            var since = site.api.sinceReview(d, ignored -> {});
+            var incremental = since.files().getFirst();
+            var previous = Pull.object(Bitbucket.commentBody("previous", false, null, d.files().getFirst(), 2, "REMOVED"), "anchor");
+
+            // Act
+            var rangeBody = Bitbucket.commentBody("range", false, null, incremental, 2, "REMOVED");
+            var rangeAnchor = Pull.object(rangeBody, "anchor");
+
+            // Assert
+            assert Pull.str(rangeAnchor, "diffType").equals("RANGE");
+            assert Pull.str(rangeAnchor, "fromHash").equals("old") && Pull.str(rangeAnchor, "toHash").equals("head");
+            assert ReviewDiff.matches(incremental, rangeAnchor) && !ReviewDiff.matches(d.files().getFirst(), rangeAnchor);
+            assert !ReviewDiff.matches(incremental, previous);
+        }
+    }
+
+    private static void whenRangeSpansPages_preservesFileOrderAndProgress() throws Exception {
+        try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             var p = site.assigned();
             var d = api.details(p);
             site.rangeSize = 1201;
             var counts = new ArrayList<Integer>();
+
+            // Act
             var largeRange = api.sinceReview(d, counts::add);
+
+            // Assert
             assert counts.equals(List.of(450, 900, 1201)) : "Excess range requests for 1201 files: " + counts;
             assert largeRange.files().size() == site.rangeSize;
             for (int i = 0; i < site.rangeSize; i++) assert largeRange.files().get(i).path().equals("file-" + i);
         }
     }
 
-    private static void mismatchedBase() throws Exception {
+    private static void whenBaseDiffers_rejectsQueueCount() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
+            var p = site.assigned();
+            site.rangeBase = "wrong";
+
+            // Act
+            var failure = Checks.rejection(IllegalStateException.class, () -> site.api.countSinceReview(p));
+
+            // Assert
+            assert failure.getMessage().contains("revision");
+        }
+    }
+
+    private static void whenBaseDiffers_rejectsRange() throws Exception {
+        try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             var p = site.assigned();
             var d = api.details(p);
             site.rangeBase = "wrong";
-            try { api.countSinceReview(p); throw new AssertionError("Counted a mismatched range"); }
-            catch (IllegalStateException expected) { assert expected.getMessage().contains("revision"); }
-            try { api.sinceReview(d, ignored -> {}); throw new AssertionError("Server ignored range base"); }
-            catch (IllegalStateException expected) { assert expected.getMessage().contains("revision"); }
+
+            // Act
+            var failure = Checks.rejection(IllegalStateException.class, () -> api.sinceReview(d, ignored -> {}));
+
+            // Assert
+            assert failure.getMessage().contains("revision");
         }
     }
 
-    private static void reviewedHead() throws Exception {
+    private static void whenHeadIsReviewed_returnsNoFiles() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             var p = site.assigned();
             site.current = REQUEST.replace("\"lastReviewedCommit\":\"old\"", "\"lastReviewedCommit\":\"head\"");
             var caughtUp = api.details(p);
-            assert api.sinceReview(caughtUp, ignored -> {}).files().isEmpty();
+
+            // Act
+            var result = api.sinceReview(caughtUp, ignored -> {});
+
+            // Assert
+            assert result.files().isEmpty();
         }
     }
 
-    private static void noPreviousReview() throws Exception {
+    private static void whenFirstReview_rejectsComparison() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             var p = site.assigned();
             site.current = REQUEST.replace(",\"lastReviewedCommit\":\"old\"", "");
             var firstReview = api.details(p);
-            try { api.sinceReview(firstReview, ignored -> {}); throw new AssertionError("Invented previous review"); }
-            catch (IllegalStateException expected) { assert expected.getMessage().contains("previous"); }
+
+            // Act
+            var failure = Checks.rejection(IllegalStateException.class, () -> api.sinceReview(firstReview, ignored -> {}));
+
+            // Assert
+            assert failure.getMessage().contains("previous");
         }
     }
 
-        private static final String UNCHANGED = """
+    private static final String UNCHANGED = """
             {"type":"MODIFY","path":{"toString":"logic.cs"},"contentId":"logic"},
             {"type":"MODIFY","path":{"toString":"feature.cs"},"contentId":"feature"},
             {"type":"ADD","path":{"toString":"test.cs"},"contentId":"tests"},
@@ -180,103 +253,174 @@ final class ComparisonChecks {
             """;
     }
 
-    private static void excludesTargetChanges() throws Exception {
+    private static void whenTargetIsMerged_showsOnlyNewReviewChanges() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             mergedTarget(site);
             var p = site.assigned();
             var full = api.details(p);
-            assert full.files().size() == 5;
+
+            // Act
             var result = api.sinceReview(full, ignored -> {});
+
+            // Assert
+            assert full.files().size() == 5;
             assert result.files().size() == 1 && result.files().getFirst().path().equals("popup.cs")
                 : "Included target branch files: " + result.files();
             assert result.from().equals("old") && result.to().equals("head");
         }
     }
 
-    private static void readsOnlyReviewedSide() throws Exception {
+    private static void whenCurrentFilesAreLoaded_fetchesOnlyReviewedSide() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             mergedTarget(site);
             var p = site.assigned();
             var full = api.details(p);
             int before = site.calls.size();
+
+            // Act
             api.sinceReview(full, ignored -> {});
+
+            // Assert
             assert site.calls.size() == before + 2 && site.calls.getLast().contains("/DEV/repos/fork/compare/changes?from=old&to=mergebase&")
                 : "Expected a PR check and a reviewed file list, got " + site.calls.subList(before, site.calls.size());
         }
     }
 
-    private static void pagedRevert() throws Exception {
+    private static void whenRevertSpansPages_includesRevertedFile() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             revertedFile(site);
             var p = site.assigned();
             var pages = new ArrayList<Integer>();
-            var reverted = api.sinceReview(api.details(p), pages::add);
+            var full = api.details(p);
+
+            // Act
+            var reverted = api.sinceReview(full, pages::add);
+
+            // Assert
             assert pages.equals(List.of(1, 5)) && reverted.files().size() == 1
                 && reverted.files().getFirst().path().equals("reverted.cs") : "Incomplete review comparison";
         }
     }
 
-    private static void malformedPage() throws Exception {
+    private static void whenPageIsMalformed_rejectsCount() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             targetOnly(site);
             var p = site.assigned();
             site.reviewedPage = "{\"isLastPage\":true,\"values\":null}";
-            try {
-                int incorrect = api.countSinceReview(p);
-                throw new AssertionError("Invalid reviewed file list produced a count of " + incorrect);
-            } catch (IOException expected) { assert expected.getMessage().contains("page"); }
+
+            // Act
+            var failure = Checks.rejection(IOException.class, () -> api.countSinceReview(p));
+
+            // Assert
+            assert failure.getMessage().contains("page");
         }
     }
 
-    private static void targetOnlyMerge() throws Exception {
+    private static void whenOnlyTargetChanged_returnsNoFiles() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             targetOnly(site);
             var p = site.assigned();
-            assert api.sinceReview(api.details(p), ignored -> {}).files().isEmpty() : "Target-only merge";
+            var full = api.details(p);
+
+            // Act
+            var result = api.sinceReview(full, ignored -> {});
+
+            // Assert
+            assert result.files().isEmpty() : "Target-only merge";
         }
     }
 
-    private static void staleReview() throws Exception {
+    private static void whenLastReviewChanges_rejectsObsoleteComparison() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             mergedTarget(site);
             var p = site.assigned();
             var full = api.details(p);
             site.current = REQUEST.replace("\"lastReviewedCommit\":\"old\"", "\"lastReviewedCommit\":\"newer\"");
-            try { api.sinceReview(full, ignored -> {}); throw new AssertionError("Used an obsolete review"); }
-            catch (IllegalStateException expected) { assert expected.getMessage().contains("last review changed"); }
+
+            // Act
+            var failure = Checks.rejection(IllegalStateException.class, () -> api.sinceReview(full, ignored -> {}));
+
+            // Assert
+            assert failure.getMessage().contains("last review changed");
         }
     }
 
-    private static void revertsAndConflictResolution() throws Exception {
+    private static void whenConflictIsResolved_includesResolutionAndReverts() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             conflict(site);
             var p = site.assigned();
-            var revised = api.sinceReview(api.details(p), ignored -> {});
+            var full = api.details(p);
+
+            // Act
+            var revised = api.sinceReview(full, ignored -> {});
+
+            // Assert
             assert revised.files().stream().map(f -> f.type() + " " + f.oldPath() + " " + f.path()).toList()
                 .equals(List.of("MOVE middle end", "MODIFY conflict conflict", "DELETE temp temp",
                     "ADD restore restore", "MODIFY undo undo")) : revised.files();
         }
     }
 
-    private static void renamedAdditionAndModeChange() throws Exception {
+    private static void whenFileMoves_tracksRenameAndModeChange() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             rename(site);
             var p = site.assigned();
-            var renamed = api.sinceReview(api.details(p), ignored -> {});
+            var full = api.details(p);
+
+            // Act
+            var renamed = api.sinceReview(full, ignored -> {});
+
+            // Assert
             assert renamed.files().size() == 2 && renamed.files().getFirst().type().equals("MOVE")
                 && renamed.files().getLast().path().equals("script") : "Incorrect rename or mode change: " + renamed.files();
             var moved = renamed.files().getFirst();
             assert moved.oldPath().equals("old.md") && moved.path().equals("doc/new #1.md");
-            assert api.file(renamed, moved).equals(new Bitbucket.FilePair("after", "after"));
+        }
+    }
+
+    private static Bitbucket.Details renamedRange(Loopback site) throws Exception {
+        rename(site);
+        return site.api.sinceReview(site.api.details(site.assigned()), ignored -> {});
+    }
+
+    private static void whenReadingRenamedFile_loadsBothPaths() throws Exception {
+        try (var site = new Loopback()) {
+            // Arrange
+            var renamed = renamedRange(site);
+
+            // Act
+            var content = site.api.file(renamed, renamed.files().getFirst());
+
+            // Assert
+            assert content.equals(new Bitbucket.FilePair("after", "after"));
+        }
+    }
+
+    private static void whenCommentingOnRename_preservesBothPaths() throws Exception {
+        try (var site = new Loopback()) {
+            // Arrange
+            var moved = renamedRange(site).files().getFirst();
+
+            // Act
             var anchor = Pull.object(Bitbucket.commentBody("range", false, null, moved, 1, "REMOVED"), "anchor");
+
+            // Assert
             assert Pull.str(anchor, "srcPath").equals("old.md") && Pull.str(anchor, "path").equals(moved.path());
             assert Pull.str(anchor, "fromHash").equals("old") && Pull.str(anchor, "toHash").equals("head");
         }
