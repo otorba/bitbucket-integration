@@ -58,9 +58,9 @@ These shortcuts work while the Bitbucket review diff has focus. Hover over a nav
 
 | Action | macOS | Windows and Linux |
 | --- | --- | --- |
-| Next unresolved comment | ⌥⇧N | Alt+Shift+N |
-| Previous unresolved comment | ⌥⇧B | Alt+Shift+B |
-| Next unreviewed file | ⌥⇧U | Alt+Shift+U |
+| Previous unresolved comment | ⌃⌥⌘↑ | Ctrl+Alt+Shift+3 |
+| Next unresolved comment | ⌃⌥⌘↓ | Ctrl+Alt+Shift+4 |
+| Next unreviewed file | ⌃⌥⌘→ | Ctrl+Alt+Shift+5 |
 
 ## Review changes since your last review
 

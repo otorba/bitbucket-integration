@@ -3,6 +3,7 @@ package reviews;
 import com.google.gson.JsonObject;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.keymap.KeymapUtil;
+import com.intellij.openapi.util.SystemInfo;
 import javax.swing.*;
 import java.util.*;
 import java.util.function.BiConsumer;
@@ -46,9 +47,9 @@ final class CommentNavigation extends Box {
     }
 
     void bindShortcuts(JComponent diff, JButton nextFile) {
-        bind(diff, next, "alt shift N");
-        bind(diff, previous, "alt shift B");
-        bind(diff, nextFile, "alt shift U");
+        bind(diff, previous, SystemInfo.isMac ? "ctrl alt meta UP" : "ctrl alt shift 3");
+        bind(diff, next, SystemInfo.isMac ? "ctrl alt meta DOWN" : "ctrl alt shift 4");
+        bind(diff, nextFile, SystemInfo.isMac ? "ctrl alt meta RIGHT" : "ctrl alt shift 5");
     }
 
     private static void bind(JComponent diff, JButton button, String shortcut) {

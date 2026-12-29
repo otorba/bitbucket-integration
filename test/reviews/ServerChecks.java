@@ -931,6 +931,27 @@ final class ServerChecks {
     }
 
     private static final class DiffBody extends javax.swing.JPanel {
+        void checkRiderShortcuts() {
+            // Rider can intercept a key before Swing sees it, even if its keymap XML omits it.
+            try {
+                var xml = javax.xml.parsers.DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder();
+                for (var module : List.of("RiderNuGet", "RiderUnitTesting")) {
+                    try (var source = ReviewsWindow.class.getResourceAsStream("/META-INF/" + module + ".xml")) {
+                        var shortcuts = xml.parse(source).getElementsByTagName("keyboard-shortcut");
+                        assert shortcuts.getLength() > 0 : module;
+                        for (int i = 0; i < shortcuts.getLength(); i++) {
+                            var shortcut = (org.w3c.dom.Element) shortcuts.item(i);
+                            var key = javax.swing.KeyStroke.getKeyStroke(shortcut.getAttribute("first-keystroke"));
+                            assert key == null || getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(key) == null
+                                : module + " intercepts " + key;
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+
         boolean press(String shortcut) {
             var key = javax.swing.KeyStroke.getKeyStroke(shortcut);
             var event = new java.awt.event.KeyEvent(this, java.awt.event.KeyEvent.KEY_PRESSED, 0,
@@ -1006,30 +1027,36 @@ final class ServerChecks {
 
         var body = new DiffBody();
         nav.bindShortcuts(body, tree.next);
-        assert nav.next.getToolTipText().contains("N)") && nav.previous.getToolTipText().contains("B)")
-            && tree.next.getToolTipText().contains("U)");
+        body.checkRiderShortcuts();
+        boolean mac = com.intellij.openapi.util.SystemInfo.isMac;
+        String next = mac ? "ctrl alt meta DOWN" : "ctrl alt shift 4";
+        String previous = mac ? "ctrl alt meta UP" : "ctrl alt shift 3";
+        String nextFile = mac ? "ctrl alt meta RIGHT" : "ctrl alt shift 5";
+        assert nav.next.getToolTipText().contains(mac ? "↓" : "4");
+        assert nav.previous.getToolTipText().contains(mac ? "↑" : "3");
+        assert tree.next.getToolTipText().contains(mac ? "→" : "5");
         nav.opened(moved, threads.get(9));
         jumps.clear();
-        body.press("alt shift N");
+        body.press(next);
         assert jumps.equals(List.of(3)) : "Next shortcut failed to cross files: " + jumps;
-        body.press("alt shift N");
+        body.press(next);
         assert jumps.size() == 1 : "Shortcut restarted a pending load";
         nav.opened(added, threads.get(3));
-        body.press("alt shift B");
+        body.press(previous);
         assert jumps.equals(List.of(3, 9)) : "Previous shortcut failed to wrap: " + jumps;
         tree.setReviewed(added, true);
-        body.press("alt shift U");
+        body.press(nextFile);
         assert clicks.equals(List.of(d.files().getLast().path())) : "File shortcut failed to skip reviewed files: " + clicks;
         clicks.clear();
         assert !tree.reviewed(moved) && !tree.reviewed(tree.selectedFile());
         tree.setReviewed(moved, true);
-        body.press("alt shift U");
+        body.press(nextFile);
         assert clicks.isEmpty() : "Disabled file button still fired";
         var noThreads = new DiffBody();
         empty.bindShortcuts(noThreads, tree.next);
-        noThreads.press("alt shift N");
-        noThreads.press("alt shift B");
-        assert !body.press("N") && !body.press("shift F7") && !new DiffBody().press("alt shift N");
+        noThreads.press(next);
+        noThreads.press(previous);
+        assert !body.press("N") && !body.press("shift F7") && !new DiffBody().press(next);
     }
 
     private static void largeComparison(ChangedFiles tree, Bitbucket.Details d) {
