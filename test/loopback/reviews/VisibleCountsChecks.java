@@ -6,7 +6,12 @@ import static reviews.SwingFixture.*;
 
 final class VisibleCountsChecks {
     static void run() throws Exception {
+        whenFilteredQueueBecomesVisible_countsWithoutOpeningReview();
+    }
+
+    private static void whenFilteredQueueBecomesVisible_countsWithoutOpeningReview() throws Exception {
         try (var site = new Loopback()) {
+            // Arrange
             var api = site.api;
             var changed = samplePull(REQUEST.replace("UNAPPROVED", "APPROVED"));
             var done = new java.util.concurrent.CountDownLatch(1);
@@ -14,8 +19,11 @@ final class VisibleCountsChecks {
             int start = site.calls.size();
             try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
                 try {
+                    var owner = new ReviewPanel[1];
+
+                    // Act
                     javax.swing.SwingUtilities.invokeAndWait(() -> {
-                        var panel = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
+                        var panel = owner[0] = new ReviewPanel(ignored -> {}, (action, thread) -> {}, () -> {});
                         var loader = new QueueCounts(panel.queue, (pull, callback) -> pool.submit(() -> {
                             int count = api.countSinceReview(pull);
                             javax.swing.SwingUtilities.invokeLater(() -> {
@@ -33,10 +41,16 @@ final class VisibleCountsChecks {
                         panel.display(List.of(changed));
                         panel.filter.setSelectedItem("New commits");
                         layout(list);
+                    });
+                    boolean completed = done.await(5, java.util.concurrent.TimeUnit.SECONDS);
+
+                    // Assert
+                    javax.swing.SwingUtilities.invokeAndWait(() -> {
+                        var panel = owner[0];
                         assert panel.queue.isShowing() && panel.queue.getFirstVisibleIndex() == 0;
                         assert panel.queue.getSelectedIndex() == -1;
                     });
-                    assert done.await(5, java.util.concurrent.TimeUnit.SECONDS) : "Visible queue never loaded a count";
+                    assert completed : "Visible queue never loaded a count";
                     assert Presentation.flags(changed).startsWith("1 file since review");
                     assert site.calls.size() - start == 2 : "Expected just commit and range metadata";
                 } finally {
