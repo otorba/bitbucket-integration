@@ -43,6 +43,7 @@ final class ChangedFiles extends CheckboxTreeBase {
     private Map<String, Change> renamed;
     private FileNode[] order = new FileNode[0];
     private final BitSet reviewed = new BitSet();
+    private boolean revealAfterLayout;
 
     ChangedFiles(JButton diff, JButton preview, JButton inline) {
         super(new FileRenderer(), new CheckedTreeNode(), new CheckPolicy(false, false, false, false));
@@ -114,6 +115,20 @@ final class ChangedFiles extends CheckboxTreeBase {
         var path = new TreePath(nodes.get(file.path()).getPath());
         setSelectionPath(path);
         if (isShowing()) scrollPathToVisible(path);
+        else {
+            // A jump from Discussion can expand a folder before the viewport knows its new height.
+            revealAfterLayout = true;
+            revalidate();
+        }
+    }
+
+    @Override public void doLayout() {
+        super.doLayout();
+        if (revealAfterLayout && getHeight() > 0) {
+            revealAfterLayout = false;
+            var bounds = getPathBounds(getSelectionPath());
+            if (bounds != null) scrollRectToVisible(bounds);
+        }
     }
 
     boolean reviewed(Change file) { return nodes.get(file.path()).isChecked(); }
@@ -196,6 +211,7 @@ final class ChangedFiles extends CheckboxTreeBase {
         }
         if (size > 0 && (position == null || position.selected >= 0))
             select(order[position != null && position.selected < size ? position.selected : 0].file());
+        revealAfterLayout = false;
         updateNext();
     }
 
