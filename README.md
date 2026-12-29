@@ -44,6 +44,12 @@ Once the queue has loaded, Rider checks the reviewer dashboard every **30 second
 
 A quiet check requests one GET per dashboard page. Rider keeps the current review open when another PR changes. A full refresh every ten minutes also checks Jira, builds and the selected discussion. **Refresh reviews** runs that check immediately.
 
+## Emoji and reactions
+
+* Choose **Emoji…** in a comment, reply or draft editor to insert one of 24 common emoji at the caret or replace a selection. You can also paste Unicode emoji. Rider displays familiar shortcodes such as `:robot:` and `:thumbsup:` in Markdown prose and leaves code samples unchanged.
+* In **Discussion** or beside the code, choose **React** next to a comment or a nested reply. The counts come from the PR activity feed. The picker highlights your reactions. Select one to remove it or choose another to add it. Check the comment number and confirm the change. **Cancel** sends nothing.
+* Reactions use Bitbucket Data Center’s `comment-likes` endpoint. They apply immediately after confirmation, independently of replies, drafts and votes. Available reactions can vary by server.
+
 ## Work through a diff
 
 1. Open a file in **Changes**. Check a file in the tree or use **Reviewed locally** in the diff. Rider saves this progress by server, account, PR and comparison hashes. Refreshing the same comparison preserves checks. Changing either revision starts a fresh comparison. These checks never vote or mark the PR reviewed.
@@ -122,7 +128,7 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.9
+## Scope of 0.6.10
 
 Look for the speech bubble with a checkmark in Rider’s tool window bar to open Bitbucket Reviews.
 
