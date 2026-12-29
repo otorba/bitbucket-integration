@@ -2,6 +2,7 @@ package reviews;
 
 import com.google.gson.JsonObject;
 import com.intellij.icons.AllIcons;
+import com.intellij.openapi.keymap.KeymapUtil;
 import javax.swing.*;
 import java.util.*;
 import java.util.function.BiConsumer;
@@ -33,7 +34,6 @@ final class CommentNavigation extends Box {
         add(count);
         for (var button : List.of(previous, next)) {
             String name = (button == previous ? "Previous" : "Next") + " unresolved comment";
-            button.setToolTipText(name);
             button.getAccessibleContext().setAccessibleName(name);
             button.addActionListener(e -> {
                 if (pending) return;
@@ -43,6 +43,19 @@ final class CommentNavigation extends Box {
             });
             add(button);
         }
+    }
+
+    void bindShortcuts(JComponent diff, JButton nextFile) {
+        bind(diff, next, "alt shift N");
+        bind(diff, previous, "alt shift B");
+        bind(diff, nextFile, "alt shift U");
+    }
+
+    private static void bind(JComponent diff, JButton button, String shortcut) {
+        var key = KeyStroke.getKeyStroke(shortcut);
+        var name = button.getAccessibleContext().getAccessibleName();
+        button.setToolTipText(name + " (" + KeymapUtil.getKeystrokeText(key) + ")");
+        diff.registerKeyboardAction(e -> button.doClick(0), key, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
     }
 
     void cancelled() { pending = false; }

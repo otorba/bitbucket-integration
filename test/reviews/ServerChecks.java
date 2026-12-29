@@ -930,7 +930,16 @@ final class ServerChecks {
         assert queue.getPrototypeCellValue() == null : "Disconnected queue retained a PR";
     }
 
-    private static void commentNavigation(ChangedFiles tree, Bitbucket.Details d) {
+    private static final class DiffBody extends javax.swing.JPanel {
+        boolean press(String shortcut) {
+            var key = javax.swing.KeyStroke.getKeyStroke(shortcut);
+            var event = new java.awt.event.KeyEvent(this, java.awt.event.KeyEvent.KEY_PRESSED, 0,
+                key.getModifiers(), key.getKeyCode(), java.awt.event.KeyEvent.CHAR_UNDEFINED);
+            return processKeyBinding(key, event, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, true);
+        }
+    }
+
+    private static void commentNavigation(ChangedFiles tree, Bitbucket.Details d, List<String> clicks) {
         var moved = d.files().getFirst();
         var added = d.files().get(1);
         var threads = new ArrayList<JsonObject>();
@@ -994,6 +1003,33 @@ final class ServerChecks {
         single.opened(added, null);
         single.previous.doClick(0);
         assert jumps.getLast() == 9;
+
+        var body = new DiffBody();
+        nav.bindShortcuts(body, tree.next);
+        assert nav.next.getToolTipText().contains("N)") && nav.previous.getToolTipText().contains("B)")
+            && tree.next.getToolTipText().contains("U)");
+        nav.opened(moved, threads.get(9));
+        jumps.clear();
+        body.press("alt shift N");
+        assert jumps.equals(List.of(3)) : "Next shortcut failed to cross files: " + jumps;
+        body.press("alt shift N");
+        assert jumps.size() == 1 : "Shortcut restarted a pending load";
+        nav.opened(added, threads.get(3));
+        body.press("alt shift B");
+        assert jumps.equals(List.of(3, 9)) : "Previous shortcut failed to wrap: " + jumps;
+        tree.setReviewed(added, true);
+        body.press("alt shift U");
+        assert clicks.equals(List.of(d.files().getLast().path())) : "File shortcut failed to skip reviewed files: " + clicks;
+        clicks.clear();
+        assert !tree.reviewed(moved) && !tree.reviewed(tree.selectedFile());
+        tree.setReviewed(moved, true);
+        body.press("alt shift U");
+        assert clicks.isEmpty() : "Disabled file button still fired";
+        var noThreads = new DiffBody();
+        empty.bindShortcuts(noThreads, tree.next);
+        noThreads.press("alt shift N");
+        noThreads.press("alt shift B");
+        assert !body.press("N") && !body.press("shift F7") && !new DiffBody().press("alt shift N");
     }
 
     private static void largeComparison(ChangedFiles tree, Bitbucket.Details d) {
@@ -1389,7 +1425,7 @@ final class ServerChecks {
                 queueLayout(p);
                 largeComparison(tree, d);
                 tree.display(d, null);
-                commentNavigation(tree, d);
+                commentNavigation(tree, d, clicks);
                 var inline = (javax.swing.JScrollPane) panel.inlineThread(d, 0);
                 var reader = (javax.swing.JEditorPane) inline.getViewport().getView();
                 assert reader.getText().contains("Yes") && !reader.getText().contains("Show in diff");

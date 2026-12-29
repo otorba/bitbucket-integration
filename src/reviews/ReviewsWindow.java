@@ -744,6 +744,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 bar.add(next);
                 body.add(bar, BorderLayout.NORTH);
                 body.add(panel.getComponent());
+                comments.bindShortcuts(body, next);
                 body.setPreferredSize(JBUI.size(1150, 730));
                 return body;
             }
