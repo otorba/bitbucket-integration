@@ -50,6 +50,7 @@ A quiet check requests one GET per dashboard page. Rider keeps the current revie
 2. For comparisons over 500 files, only the first selected file’s folder opens automatically. **Next unreviewed** in either view skips checked files, wraps at the end and stops when no other unchecked file remains. Opening a file leaves its checkmark alone.
 3. In the native side-by-side or unified viewer, move over a line number or place the caret to reveal **+**. Click it to open the existing comment form. Verify the proposed source line and line type. **Cancel** discards the form.
 4. Read threads beside the corresponding lines. Use **Show resolved** to include closed ones. File comments appear at the beginning of the file. The **Discussion** tab retains general discussions and threads with obsolete anchors. Selecting another PR or refreshing the queue closes the current comparison. Automatic refresh pauses while the diff is open.
+5. In **Assigned** or **My PRs**, use the arrows beside the unresolved count to jump to the previous or next open thread. The counter shows your position, for example **Unresolved 2/5**. Navigation follows the file tree, then line number, and wraps in both directions. **Show in diff** starts you at that thread. **Show resolved** leaves the navigation order unchanged.
 
 ## Review changes since your last review
 
@@ -111,7 +112,7 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.7
+## Scope of 0.6.8
 
 Look for the speech bubble with a checkmark in Rider’s tool window bar to open Bitbucket Reviews.
 
