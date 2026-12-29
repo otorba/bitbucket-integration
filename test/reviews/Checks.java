@@ -79,12 +79,17 @@ public class Checks {
             var window = xml.parse(descriptor).getElementsByTagName("toolWindow").item(0);
             var icon = window.getAttributes().getNamedItem("icon").getNodeValue();
             assert icon.endsWith(".svg") : "Expected a distinct review icon, got " + icon;
-            for (var path : java.util.List.of(icon, icon.replace(".svg", "_dark.svg"))) {
-                try (var svg = ReviewsWindow.class.getResourceAsStream(path)) {
-                    assert svg != null : "Missing packaged icon " + path;
-                    assert xml.parse(svg).getDocumentElement().getTagName().equals("svg") : path;
-                }
-            }
+            assert ReviewsWindow.class.getResource(icon.replace(".svg", "_dark.svg")) != null : "Missing dark icon";
+            com.intellij.openapi.util.IconLoader.activate();
+            var normal = com.intellij.openapi.util.IconLoader.getIcon(icon, ReviewsWindow.class);
+            // Rider recolors the light SVG when the tool window gains focus.
+            var focused = com.intellij.ui.icons.StrokeKt.toStrokeIcon(normal, java.awt.Color.WHITE);
+            var image = new java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            var graphics = image.createGraphics();
+            focused.paintIcon(null, graphics, 0, 0);
+            graphics.dispose();
+            assert image.getRGB(8, 1) == java.awt.Color.WHITE.getRGB()
+                : "Focused review icon stroke is " + Integer.toHexString(image.getRGB(8, 1));
         }
     }
 
