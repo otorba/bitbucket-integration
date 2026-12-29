@@ -5,65 +5,183 @@ import static reviews.ReviewSamples.*;
 
 final class BadgeChecks {
     static void run() throws Exception {
-        reviewIcon();
-        javax.swing.SwingUtilities.invokeAndWait(BadgeChecks::authorBadge);
+        whenPluginIsPackaged_hasLightAndDarkReviewIcons();
+        whenWindowIsFocused_paintsVisibleStroke();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            whenDashboardIsQuiet_keepsOriginalIcon();
+            whenCommentsArrive_badgesUnopenedWindow();
+            whenBindingWindow_showsUnreadCountForCurrentAccount();
+            whenQuietUpdateFollowsDismissal_preservesOtherUnreadReview();
+            whenLastUnreadReviewLeavesQueue_restoresOriginalIcon();
+            whenWindowCloses_ignoresLaterNotification();
+        });
     }
 
-    private static void reviewIcon() throws Exception {
+    private static void whenPluginIsPackaged_hasLightAndDarkReviewIcons() throws Exception {
+        // Arrange
+        var xml = javax.xml.parsers.DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder();
+        try (var descriptor = ReviewsWindow.class.getResourceAsStream("/META-INF/plugin.xml")) {
+            // Act
+            var window = xml.parse(descriptor).getElementsByTagName("toolWindow").item(0);
+            var icon = window.getAttributes().getNamedItem("icon").getNodeValue();
+
+            // Assert
+            assert icon.endsWith(".svg") : "Expected a distinct review icon, got " + icon;
+            assert ReviewsWindow.class.getResource(icon.replace(".svg", "_dark.svg")) != null : "Missing dark icon";
+        }
+    }
+
+    private static void whenWindowIsFocused_paintsVisibleStroke() throws Exception {
+        // Arrange
         var xml = javax.xml.parsers.DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder();
         try (var descriptor = ReviewsWindow.class.getResourceAsStream("/META-INF/plugin.xml")) {
             var window = xml.parse(descriptor).getElementsByTagName("toolWindow").item(0);
             var icon = window.getAttributes().getNamedItem("icon").getNodeValue();
-            assert icon.endsWith(".svg") : "Expected a distinct review icon, got " + icon;
-            assert ReviewsWindow.class.getResource(icon.replace(".svg", "_dark.svg")) != null : "Missing dark icon";
             com.intellij.openapi.util.IconLoader.activate();
             var normal = com.intellij.openapi.util.IconLoader.getIcon(icon, ReviewsWindow.class);
             // Rider recolors the light SVG when the tool window gains focus.
             var focused = com.intellij.ui.icons.StrokeKt.toStrokeIcon(normal, java.awt.Color.WHITE);
             var image = new java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB);
             var graphics = image.createGraphics();
-            focused.paintIcon(null, graphics, 0, 0);
-            graphics.dispose();
+
+            // Act
+            try {
+                focused.paintIcon(null, graphics, 0, 0);
+            } finally {
+                graphics.dispose();
+            }
+
+            // Assert
             assert image.getRGB(8, 1) == java.awt.Color.WHITE.getRGB()
                 : "Focused review icon stroke is " + Integer.toHexString(image.getRGB(8, 1));
         }
     }
 
-    private static void authorBadge() {
-        var original = com.intellij.openapi.util.IconLoader.getIcon("/icons/bitbucketReviews.svg", ReviewsWindow.class);
-        var icons = new ArrayList<javax.swing.Icon>();
-        var lifetime = com.intellij.openapi.util.Disposer.newDisposable();
-        var type = com.intellij.openapi.wm.ToolWindow.class;
-        var window = (com.intellij.openapi.wm.ToolWindow) java.lang.reflect.Proxy.newProxyInstance(
+    private static final class Window implements AutoCloseable {
+        final javax.swing.Icon original = com.intellij.openapi.util.IconLoader.getIcon("/icons/bitbucketReviews.svg", ReviewsWindow.class);
+        final ArrayList<javax.swing.Icon> icons = new ArrayList<>();
+        final com.intellij.openapi.Disposable lifetime = com.intellij.openapi.util.Disposer.newDisposable();
+        final Class<?> type = com.intellij.openapi.wm.ToolWindow.class;
+        final com.intellij.openapi.wm.ToolWindow window = (com.intellij.openapi.wm.ToolWindow) java.lang.reflect.Proxy.newProxyInstance(
             type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> switch (method.getName()) {
                 case "getIcon" -> original;
                 case "setIcon" -> { icons.add((javax.swing.Icon)args[0]); yield null; }
                 case "getDisposable" -> lifetime;
                 default -> throw new AssertionError(method.getName());
             });
-        var badge = new AuthorBadge();
-        badge.attach(window);
-        var one = samplePull(MINE);
-        var two = samplePull(MINE.replace("42,", "43,"));
-        var rows = java.util.Map.of(one.key, one, two.key, two);
-        var quiet = new Bitbucket.AuthorCheck("alice", 1, rows, java.util.Map.of());
-        badge.apply(quiet);
-        assert icons.isEmpty();
-        badge.apply(new Bitbucket.AuthorCheck("alice", 2, rows, java.util.Map.of(one.key, "First", two.key, "Second")));
-        assert icons.size() == 1 && icons.getFirst() instanceof com.intellij.ui.BadgeIcon
-            : "No badge before opening the tool window";
-        var button = new javax.swing.JButton();
-        badge.bind(window, button, key -> {}, () -> {});
-        assert badge.current("", "alice").rows() == rows && badge.current("", "bob") == null;
-        assert badge.current("other", "alice") == null && one.unreadComments && two.unreadComments;
-        assert button.isVisible() && button.getText().contains("2");
-        badge.dismiss(one.key);
-        badge.apply(quiet);
-        assert icons.size() == 1 && button.getText().contains("1") : "Lost the second unread PR";
-        badge.apply(new Bitbucket.AuthorCheck("alice", 3, java.util.Map.of(one.key, one), java.util.Map.of()));
-        assert icons.size() == 2 && icons.getLast() == original && !button.isVisible();
-        com.intellij.openapi.util.Disposer.dispose(lifetime);
-        badge.apply(new Bitbucket.AuthorCheck("alice", 4, rows, java.util.Map.of(one.key, "First")));
-        assert icons.size() == 2 : "Updated a closed window";
+        final AuthorBadge badge = new AuthorBadge();
+        final Pull one = samplePull(MINE);
+        final Pull two = samplePull(MINE.replace("42,", "43,"));
+        final Map<String, Pull> rows = Map.of(one.key, one, two.key, two);
+        final Bitbucket.AuthorCheck quiet = new Bitbucket.AuthorCheck("alice", 1, rows, Map.of());
+        final javax.swing.JButton button = new javax.swing.JButton();
+
+        Window() {
+            badge.attach(window);
+        }
+
+        void notifyBoth() {
+            badge.apply(quiet);
+            badge.apply(new Bitbucket.AuthorCheck("alice", 2, rows, java.util.Map.of(one.key, "First", two.key, "Second")));
+        }
+
+        void bind() {
+            badge.bind(window, button, key -> {}, () -> {});
+        }
+
+        @Override public void close() {
+            com.intellij.openapi.util.Disposer.dispose(lifetime);
+        }
+    }
+
+    private static void whenDashboardIsQuiet_keepsOriginalIcon() {
+        try (var w = new Window()) {
+            // Arrange
+            var badge = w.badge;
+
+            // Act
+            badge.apply(w.quiet);
+
+            // Assert
+            assert w.icons.isEmpty();
+        }
+    }
+
+    private static void whenCommentsArrive_badgesUnopenedWindow() {
+        try (var w = new Window()) {
+            // Arrange
+            w.badge.apply(w.quiet);
+
+            // Act
+            w.badge.apply(new Bitbucket.AuthorCheck("alice", 2, w.rows, Map.of(w.one.key, "First", w.two.key, "Second")));
+
+            // Assert
+            assert w.icons.size() == 1 && w.icons.getFirst() instanceof com.intellij.ui.BadgeIcon
+                : "No badge before opening the tool window";
+        }
+    }
+
+    private static void whenBindingWindow_showsUnreadCountForCurrentAccount() {
+        try (var w = new Window()) {
+            // Arrange
+            w.notifyBoth();
+
+            // Act
+            w.bind();
+
+            // Assert
+            assert w.badge.current("", "alice").rows() == w.rows && w.badge.current("", "bob") == null;
+            assert w.badge.current("other", "alice") == null && w.one.unreadComments && w.two.unreadComments;
+            assert w.button.isVisible() && w.button.getText().contains("2");
+        }
+    }
+
+    private static void whenQuietUpdateFollowsDismissal_preservesOtherUnreadReview() {
+        try (var w = new Window()) {
+            // Arrange
+            w.notifyBoth();
+            w.bind();
+            w.badge.dismiss(w.one.key);
+
+            // Act
+            w.badge.apply(w.quiet);
+
+            // Assert
+            assert w.icons.size() == 1 && w.button.getText().contains("1") : "Lost the second unread PR";
+        }
+    }
+
+    private static void whenLastUnreadReviewLeavesQueue_restoresOriginalIcon() {
+        try (var w = new Window()) {
+            // Arrange
+            w.notifyBoth();
+            w.bind();
+            w.badge.dismiss(w.one.key);
+            w.badge.apply(w.quiet);
+
+            // Act
+            w.badge.apply(new Bitbucket.AuthorCheck("alice", 3, Map.of(w.one.key, w.one), Map.of()));
+
+            // Assert
+            assert w.icons.size() == 2 && w.icons.getLast() == w.original && !w.button.isVisible();
+        }
+    }
+
+    private static void whenWindowCloses_ignoresLaterNotification() {
+        // Arrange
+        var w = new Window();
+        try (w) {
+            w.notifyBoth();
+            w.bind();
+            w.badge.dismiss(w.one.key);
+            w.badge.apply(w.quiet);
+            w.badge.apply(new Bitbucket.AuthorCheck("alice", 3, Map.of(w.one.key, w.one), Map.of()));
+        }
+
+        // Act
+        w.badge.apply(new Bitbucket.AuthorCheck("alice", 4, w.rows, Map.of(w.one.key, "First")));
+
+        // Assert
+        assert w.icons.size() == 2 : "Updated a closed window";
     }
 }
