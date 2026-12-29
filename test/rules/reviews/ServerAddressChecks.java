@@ -20,12 +20,12 @@ final class ServerAddressChecks {
     }
 
     private static void whenAddressIsUnsafe_rejectsServer() throws Exception {
-        for (String invalid : List.of("http://example.org", "https://a@example.org", "https://example.org/?token")) {
+        for (String address : List.of("http://example.org", "https://a@example.org", "https://example.org/?token")) {
             // Arrange
-            String address = invalid;
+            Checks.Action connect = () -> Bitbucket.server(address);
 
             // Act
-            var failure = Checks.rejection(IllegalArgumentException.class, () -> Bitbucket.server(address));
+            var failure = Checks.rejection(IllegalArgumentException.class, connect);
 
             // Assert
             assert failure.getMessage().contains("HTTPS server URL") : address;

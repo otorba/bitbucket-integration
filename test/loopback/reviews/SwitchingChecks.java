@@ -156,9 +156,9 @@ final class SwitchingChecks {
         try (var site = new Loopback()) {
             // Arrange
             var client = site.api;
-            var pulls = warmBoth(site);
+            warmBoth(site);
             var refreshed = client.inbox().pulls().getFirst();
-            var update = client.overview(refreshed, 0);
+            client.overview(refreshed, 0);
             site.failAt = 1;
 
             // Act
@@ -176,7 +176,7 @@ final class SwitchingChecks {
             var client = site.api;
             var pulls = warmBoth(site);
             var refreshed = client.inbox().pulls().getFirst();
-            var update = client.overview(refreshed, 0);
+            client.overview(refreshed, 0);
             site.failAt = 1;
 
             // Act
@@ -192,9 +192,9 @@ final class SwitchingChecks {
         try (var site = new Loopback()) {
             // Arrange
             var client = site.api;
-            var pulls = warmBoth(site);
+            warmBoth(site);
             var refreshed = client.inbox().pulls().getFirst();
-            var update = client.overview(refreshed, 0);
+            client.overview(refreshed, 0);
             site.failAt = 1;
             try { client.comment(refreshed, "loopback", false, null, null, 0, ""); } catch (IOException rejected) { }
             client.overview(refreshed, 0);

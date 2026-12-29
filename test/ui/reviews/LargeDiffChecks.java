@@ -259,6 +259,7 @@ final class LargeDiffChecks {
         // Assert
         System.out.printf(Locale.ROOT, "100 unresolved jumps across 9,000 files and 500 threads: %.2f ms, %,d bytes allocated on EDT%n",
             (System.nanoTime() - start) / 1e6, bean.getCurrentThreadAllocatedBytes() - bytes);
+        assert panel.files.reviewed(files.getFirst()) : "Navigation lost saved progress";
         assert counted.reads == 0 && anchors.reads == anchors.size() : "Rescanned files or threads";
         for (int i = 0; i < visited.length; i++)
             assert visited[i] == i / 2 + (i % 2) * 300 : "Lost tree order at " + i;

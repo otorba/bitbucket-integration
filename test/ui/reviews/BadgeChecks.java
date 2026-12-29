@@ -20,8 +20,9 @@ final class BadgeChecks {
     private static void whenPluginIsPackaged_hasLightAndDarkReviewIcons() throws Exception {
         // Arrange
         var xml = javax.xml.parsers.DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder();
+
+        // Act
         try (var descriptor = ReviewsWindow.class.getResourceAsStream("/META-INF/plugin.xml")) {
-            // Act
             var window = xml.parse(descriptor).getElementsByTagName("toolWindow").item(0);
             var icon = window.getAttributes().getNamedItem("icon").getNodeValue();
 

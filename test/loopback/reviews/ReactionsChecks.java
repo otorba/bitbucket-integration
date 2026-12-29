@@ -33,9 +33,13 @@ final class ReactionsChecks {
             }
         }
 
-        Presentation.Reaction click(Step step) throws Exception {
+        void activate(Step step) throws Exception {
             var reader = step.inline ? readers.getLast() : readers.getFirst();
             javax.swing.SwingUtilities.invokeAndWait(() -> reader.fireHyperlinkUpdate(link(reader, step.href)));
+        }
+
+        Presentation.Reaction click(Step step) throws Exception {
+            activate(step);
             return review.toggles.removeFirst();
         }
 
@@ -51,12 +55,14 @@ final class ReactionsChecks {
                 var step = STEPS.get(index);
                 var conversation = new Conversation(site, index);
                 var review = conversation.review;
+                int before = site.calls.size();
 
                 // Act
-                conversation.click(step);
+                conversation.activate(step);
 
                 // Assert
-                assert review.toggles.isEmpty() && review.actions.isEmpty() : step;
+                assert review.toggles.size() == 1 && review.actions.isEmpty() : step;
+                assert site.calls.size() == before : step;
             }
         }
     }

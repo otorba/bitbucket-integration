@@ -50,7 +50,6 @@ final class AssignedActivityChecks {
             site.dashboard = REQUEST + "," + second;
             var queue = client.inbox().pulls();
             var first = queue.getFirst();
-            var other = queue.getLast();
             var cached = client.overview(first, 1);
             var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
             long allocated = bean.getCurrentThreadAllocatedBytes();
@@ -93,7 +92,7 @@ final class AssignedActivityChecks {
             var queue = client.inbox().pulls();
             var first = queue.getFirst();
             var other = queue.getLast();
-            var cached = client.overview(first, 1);
+            client.overview(first, 1);
             site.current = REQUEST.replace("commentCount\":2", "commentCount\":3");
             site.dashboard = site.current + "," + second;
             int start = site.calls.size();
