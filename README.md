@@ -47,8 +47,9 @@ A quiet check requests one GET per dashboard page. Rider keeps the current revie
 ## Emoji and reactions
 
 * Choose **Emoji…** in a comment, reply or draft editor to insert one of 30 common emoji at the caret or replace a selection. You can also paste Unicode emoji. Rider displays familiar shortcodes such as `:robot:`, `:sparkles:` and `:thumbsup:` in Markdown prose and leaves code samples unchanged.
-* In **Discussion** or beside the code, choose **React** next to a comment or a nested reply. The counts come from the PR activity feed. The picker highlights your reactions. Select one to remove it or choose another to add it. Check the comment number and confirm the change. **Cancel** sends nothing.
-* Reactions use Bitbucket Data Center’s `comment-likes` endpoint. They apply immediately after confirmation, independently of replies, drafts and votes. Available reactions can vary by server.
+* In **Discussion** or the diff, hover over a reaction on a comment or reply to see who reacted. Your name is marked **(you)**. Clicking the emoji or its count immediately adds or removes your reaction without confirmation. The count updates in place after Bitbucket accepts the change.
+* To choose another emoji, open **React**. The picker highlights your reactions and shows names on hover for emoji with counts. Select an emoji and confirm the change. **Cancel** sends nothing.
+* Names and counts come from the PR activity feed. Hovering makes no requests. Reactions use Bitbucket Data Center’s `comment-likes` endpoint independently of replies, drafts and votes. Available reactions can vary by server.
 
 ## Work through a diff
 
@@ -128,7 +129,7 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.10
+## Scope of 0.6.11
 
 Look for the speech bubble with a checkmark in Rider’s tool window bar to open Bitbucket Reviews.
 

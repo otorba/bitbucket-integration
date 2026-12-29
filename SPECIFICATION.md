@@ -78,7 +78,7 @@ Save drafts in local application settings per server, account and PR. Preserve r
 
 Offer general comments, file and line comments, replies, blocking tasks, thread resolution and review status controls. Confirm each operation before sending it. Recheck account, assignment, open state, draft state, reviewer status and both commits. Stop if anything changed. The read and write are separate REST requests. Do not retry an uncertain submission automatically.
 
-Authors and reviewers can react to individual comments from Discussion and the diff. Confirm the selected addition or removal and validate the same account, role and PR revision before a bodyless PUT or DELETE. Use the reply’s own ID when reacting to a reply.
+Authors and reviewers can hover over a reaction in Discussion, the diff or the picker to see names from the activity feed without extra requests. Mark the current user. A click on a displayed reaction in Discussion or the diff toggles it immediately. Keep confirmation for picker choices. Validate the same account, role and PR revision before a bodyless PUT or DELETE. Use the reply’s own ID when reacting to a reply. After a successful direct toggle, update both views in place and hide a count that reaches zero.
 
 ## Acceptance checks
 
@@ -93,6 +93,6 @@ Authors and reviewers can react to individual comments from Discussion and the d
 9. From a newly opened authored PR, use **Show in diff** before visiting Changes. Verify the file, side and line, open the inline reply editor and cancel. Check a repeat jump and confirm that navigation during loading abandons the jump.
 10. Open a thread from Discussion and use the unresolved arrows to navigate within a file and across files. Check the counter, wraparound in both directions and unchanged file checkmarks. Showing resolved threads must leave the count unchanged. With no eligible threads, both arrows must be disabled.
 11. Focus the diff editor and use the shortcuts for next and previous unresolved comment, then next unreviewed file. Verify the file, counter and unchanged progress after each jump. Confirm disabled buttons cannot be triggered by keyboard.
-12. Insert emoji in a reply and cancel. Check reaction counts and open the reaction picker on a comment and a nested reply. Cancel before sending. Exercise addition, removal, stale accounts and stale revisions only on loopback.
+12. Insert emoji in a reply and cancel. Hover over reaction counts in Discussion, in the diff and in the React picker. Cancel the picker. Only click reaction counts on loopback. Check addition, removal, stale accounts and stale revisions there.
 
 See the [Bitbucket Data Center REST reference](https://developer.atlassian.com/server/bitbucket/rest/v1002/api-group-pull-requests/) for the PR endpoints.
