@@ -71,7 +71,7 @@ final class Pull {
         for (var entry : people) {
             var reviewer = entry.getAsJsonObject();
             var u = object(reviewer, "user");
-            if (me.equalsIgnoreCase(str(u, "name")) || me.equalsIgnoreCase(str(u, "slug"))) self = reviewer;
+            if (isUser(u, me)) self = reviewer;
             if (approved(reviewer)) yes++;
         }
         approvals = yes;
@@ -90,6 +90,10 @@ final class Pull {
     }
 
     boolean assigned() { return assigned; }
+
+    static boolean isUser(JsonObject user, String me) {
+        return me.equalsIgnoreCase(str(user, "name")) || me.equalsIgnoreCase(str(user, "slug"));
+    }
 
     String version() { return version; }
 

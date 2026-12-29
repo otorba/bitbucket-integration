@@ -38,6 +38,7 @@ final class ServerChecks {
     private volatile String reviewedPage, nextReviewedPage;
     private volatile String rangeBase = "old";
     private volatile String dashboard = REQUEST;
+    private volatile String authored = "", activities = THREAD;
     private volatile String current = REQUEST, who = "alice", jira = """
         [{"key":"DEMO-123","fields":{"issuetype":{"name":"Story"},"priority":{"name":"Critical"},"status":{"name":"In progress"}}}]
         """;
@@ -62,6 +63,10 @@ final class ServerChecks {
             if (who != null) exchange.getResponseHeaders().set("X-AUSERNAME", who);
             response = "{\"values\":[]}";
         }
+        else if (path.contains("role=AUTHOR") && path.endsWith("start=0"))
+            response = "{\"values\":[" + REQUEST + "],\"isLastPage\":false,\"nextPageStart\":73}";
+        else if (path.contains("role=AUTHOR") && path.endsWith("start=73"))
+            response = "{\"values\":[" + authored + "],\"isLastPage\":true}";
         else if (path.contains("/dashboard/") && path.endsWith("start=0"))
             response = "{\"values\":[" + dashboard + "],\"isLastPage\":false,\"nextPageStart\":73}";
         else if (path.contains("/dashboard/") && path.endsWith("start=73"))
@@ -70,7 +75,7 @@ final class ServerChecks {
         else if (path.contains("/stats/")) response = "{\"successful\":1,\"failed\":0,\"inProgress\":0}";
         else if (path.endsWith("/pull-requests/42")) response = current;
         else if (path.endsWith("/pull-requests/43")) response = REQUEST.replace("42,", "43,");
-        else if (path.contains("/activities?")) response = THREAD;
+        else if (path.contains("/activities?")) response = activities;
         else if (path.contains("/commits?")) response = reviewedPage == null ? """
             {"values":[{"id":"head","parents":[{"id":"old"}]}],"isLastPage":true}
             """ : """
@@ -119,6 +124,49 @@ final class ServerChecks {
         return """
             {"fromHash":"old","toHash":"head","isLastPage":%s,"nextPageStart":%d,"values":%s}
             """.formatted(end == rangeSize, end, values);
+    }
+
+    private void authorChecks(String host) throws Exception {
+        var mine = REQUEST.replace("\"displayName\":\"Alex\"", "\"slug\":\"ALICE\"")
+            .replace("42,", "44,").replace("\"reviewers\"", "\"otherPeople\"");
+        String path = "/projects/DEMO/repos/repo/pull-requests/44";
+        authored = mine + "," + mine.replace("\"repo\"", "\"second\"");
+        try (var client = new Bitbucket(host, "example")) {
+            var first = client.authored(null);
+            assert first.incoming().isEmpty() : "Historical comments triggered a badge";
+            assert first.counts().size() == 2 && first.counts().containsKey(path)
+                : "Expected both authored PRs and no reviewer assignments: " + first.counts();
+            int start = calls.size();
+            var bean = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+            long allocated = bean.getCurrentThreadAllocatedBytes();
+            authored = authored.replace("head", "new-tip");
+            var quiet = client.authored(first);
+            System.out.printf(Locale.ROOT, "Quiet author check: %d reads, %.1f KiB allocated on client thread%n",
+                calls.size() - start, (bean.getCurrentThreadAllocatedBytes() - allocated) / 1024.0);
+            assert quiet.incoming().isEmpty() && calls.size() == start + 2;
+            assert calls.subList(start, calls.size()).stream().allMatch(c -> c.startsWith("GET ") && c.contains("role=AUTHOR"));
+            authored = mine.replace("commentCount\":2", "commentCount\":3");
+            String reply = """
+                {"isLastPage":true,"values":[{"action":"COMMENTED","commentAction":"ADDED",
+                "comment":{"createdDate":1000,"author":{"name":"bob"},"comments":[
+                {"createdDate":%d,"author":{"name":"Alice"}}]}}]}
+                """;
+            activities = reply.formatted(quiet.started() + 1);
+            var own = client.authored(quiet);
+            assert own.incoming().isEmpty() && own.counts().size() == 1 : "Own reply or closed PR triggered badge";
+            authored = authored.replace("commentCount\":3", "commentCount\":4");
+            activities = reply.formatted(own.started() + 1).replace("Alice", "bob");
+            start = calls.size();
+            var changed = client.authored(own);
+            assert changed.incoming().equals(Map.of(path, "Review plan")) : "Missed a reply on my PR";
+            assert calls.size() == start + 3 && calls.getLast().contains(path + "/activities?");
+            assert client.authored(changed).incoming().isEmpty() : "Repeated the same comment";
+            authored = mine.replace("OPEN", "MERGED");
+            assert client.authored(changed).counts().isEmpty();
+        } finally {
+            activities = THREAD;
+            authored = "";
+        }
     }
 
     private void activityChecks(String host) throws Exception {
@@ -778,6 +826,7 @@ final class ServerChecks {
             mergedTarget(api, p);
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
+            authorChecks(host);
             activityChecks(host);
             changedDuringSelection(host);
             revisit(host);

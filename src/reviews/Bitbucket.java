@@ -17,6 +17,7 @@ import static reviews.Pull.*;
 
 final class Bitbucket implements AutoCloseable {
     private static final String API = "/rest/api/1.0";
+    private static final String DASHBOARD = API + "/dashboard/pull-requests?state=OPEN&role=";
     private static final String IDENTITY = API + "/projects?limit=1";
     private static final int MAX_FILE = 4 << 20, MAX_PAGE = 16 << 20;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
@@ -136,6 +137,66 @@ final class Bitbucket implements AutoCloseable {
 
     record Inbox(String user, List<Pull> pulls, boolean jiraFailed) {}
 
+    record AuthorCheck(long started, Map<String, Integer> counts, Map<String, String> incoming) {}
+
+    AuthorCheck authored(AuthorCheck previous) throws IOException, InterruptedException {
+        if (account == null) account = who();
+        long started = System.currentTimeMillis();
+        var counts = new HashMap<String, Integer>();
+        var incoming = new LinkedHashMap<String, String>();
+        pages(DASHBOARD + "AUTHOR", 100, page -> {
+            for (var item : array(page, "values")) {
+                var pr = item.getAsJsonObject();
+                if (!"OPEN".equals(str(pr, "state")) || !isUser(object(object(pr, "author"), "user"), account)) continue;
+                var repo = object(object(pr, "toRef"), "repository");
+                var path = link(str(object(repo, "project"), "key"), str(repo, "slug"), number(pr, "id"));
+                int count = number(object(pr, "properties"), "commentCount");
+                counts.put(path, count);
+                if (previous != null && count > previous.counts.getOrDefault(path, 0))
+                    incoming.put(path, str(pr, "title"));
+            }
+        });
+        for (var it = incoming.keySet().iterator(); it.hasNext();) {
+            String path = it.next();
+            int added = counts.get(path) - previous.counts.getOrDefault(path, 0);
+            if (!newFeedback(path, previous.started, added)) it.remove();
+        }
+        return new AuthorCheck(started, counts, incoming);
+    }
+
+    private boolean newFeedback(String path, long since, int added) throws IOException, InterruptedException {
+        // Replies can be nested under an older root. Stop on the first external comment
+        // or once all additions have been accounted for by the author's own comments.
+        int[] remaining = {added};
+        pagesWhile(API + path + "/activities", 25, page -> {
+            for (var item : array(page, "values")) {
+                var a = item.getAsJsonObject();
+                if (!addedComment(a)) continue;
+                if (feedback(object(a, "comment"), since, remaining)) {
+                    remaining[0] = -1;
+                    return false;
+                }
+                if (remaining[0] == 0) return false;
+            }
+            return true;
+        });
+        return remaining[0] < 0;
+    }
+
+    private boolean feedback(JsonObject comment, long since, int[] remaining) {
+        if (comment.get("createdDate") instanceof JsonPrimitive date && date.getAsLong() >= since) {
+            if (!isUser(object(comment, "author"), account)) return true;
+            if (--remaining[0] == 0) return false;
+        }
+        if (comment.get("comments") instanceof JsonArray replies) {
+            for (var reply : replies) {
+                if (feedback(reply.getAsJsonObject(), since, remaining)) return true;
+                if (remaining[0] == 0) break;
+            }
+        }
+        return false;
+    }
+
     Inbox inbox() throws IOException, InterruptedException {
         return inbox(null);
     }
@@ -160,7 +221,7 @@ final class Bitbucket implements AutoCloseable {
         var pulls = new ArrayList<Pull>();
         int[] unchanged = {0};
         var keys = new LinkedHashSet<String>();
-        pages(API + "/dashboard/pull-requests?state=OPEN&role=REVIEWER", 100, page -> {
+        pages(DASHBOARD + "REVIEWER", 100, page -> {
             for (var item : array(page, "values")) {
                 var p = new Pull(item.getAsJsonObject(), me);
                 if (!p.assigned()) continue;
@@ -236,11 +297,19 @@ final class Bitbucket implements AutoCloseable {
     }
 
     private static String repository(Pull p, boolean source) {
-        return "/projects/" + encode(source ? p.sourceProject : p.project) + "/repos/" + encode(source ? p.sourceRepo : p.repo);
+        return repository(source ? p.sourceProject : p.project, source ? p.sourceRepo : p.repo);
+    }
+
+    private static String repository(String project, String repo) {
+        return "/projects/" + encode(project) + "/repos/" + encode(repo);
     }
 
     static String link(Pull p) {
-        return repository(p, false) + "/pull-requests/" + p.id;
+        return link(p.project, p.repo, p.id);
+    }
+
+    private static String link(String project, String repo, int id) {
+        return repository(project, repo) + "/pull-requests/" + id;
     }
 
     static final class ReviewChanged extends IOException {
@@ -370,13 +439,17 @@ final class Bitbucket implements AutoCloseable {
         }
     }
 
+    private static boolean addedComment(JsonObject activity) {
+        return "COMMENTED".equals(str(activity, "action")) && "ADDED".equals(str(activity, "commentAction"));
+    }
+
     private List<JsonObject> threads(Pull p) throws IOException, InterruptedException {
         String url = API + link(p);
         var threads = new LinkedHashMap<Long, JsonObject>();
         pages(url + "/activities", 100, page -> {
             for (var item : array(page, "values")) {
                 var a = item.getAsJsonObject();
-                if (!"COMMENTED".equals(str(a, "action")) || !"ADDED".equals(str(a, "commentAction"))) continue;
+                if (!addedComment(a)) continue;
                 var comment = object(a, "comment");
                 if (a.has("commentAnchor")) comment.add("anchor", a.get("commentAnchor"));
                 threads.putIfAbsent(comment.get("id").getAsLong(), comment);
