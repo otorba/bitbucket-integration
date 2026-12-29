@@ -69,6 +69,7 @@ final class Bitbucket implements AutoCloseable {
             .header("Accept", file ? "*/*" : "application/json");
         if (body != null) builder.header("Content-Type", "application/json")
             .method(method, HttpRequest.BodyPublishers.ofString(body.toString()));
+        else if (!method.equals("GET")) builder.method(method, HttpRequest.BodyPublishers.noBody());
         var res = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
         int code = res.statusCode();
         if (code >= 200 && code < 300) return res;
@@ -744,6 +745,12 @@ final class Bitbucket implements AutoCloseable {
             body.add("anchor", anchor);
         }
         return body;
+    }
+
+    void react(Pull p, JsonObject comment, String code, boolean remove) throws IOException, InterruptedException {
+        validateWrite(p);
+        write(p, remove ? "DELETE" : "PUT", "/rest/comment-likes/latest" + link(p) + "/comments/"
+            + comment.get("id").getAsLong() + "/reactions/" + encode(code), null);
     }
 
     void resolve(Pull p, JsonObject thread) throws IOException, InterruptedException {

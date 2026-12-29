@@ -55,7 +55,11 @@ final class ServerChecks {
             status = 401;
             response = "";
         } else if (!method.equals("GET")) {
-            writes.add(JsonParser.parseString(new String(exchange.getRequestBody().readAllBytes(), UTF_8)).getAsJsonObject());
+            byte[] body = exchange.getRequestBody().readAllBytes();
+            if (path.contains("/reactions/")) {
+                if (body.length != 0) status = 400;
+                writes.add(new JsonObject());
+            } else writes.add(JsonParser.parseString(new String(body, UTF_8)).getAsJsonObject());
             if (writes.size() == failAt) status = 503;
             response = "{}";
         } else if (path.endsWith("/whoami")) response = "<html>Sign in</html>";
@@ -334,6 +338,14 @@ final class ServerChecks {
             catch (IOException expected) {}
             try { client.comment(p, "general", false, null, null, 0, ""); throw new AssertionError("Non-reply"); }
             catch (IOException expected) {}
+            var reply = parent.getAsJsonArray("comments").get(0).getAsJsonObject();
+            client.react(p, reply, "thumbsup", false);
+            String reaction = "/rest/comment-likes/latest/projects/DEMO/repos/repo/pull-requests/42/comments/18/reactions/thumbsup";
+            assert calls.getLast().equals("PUT " + reaction) : "Missing reaction on reply: " + calls.getLast();
+            assert client.cached(p) == null;
+            client.react(p, reply, "thumbsup", true);
+            assert calls.getLast().equals("DELETE " + reaction) && writes.size() == 2;
+            writes.clear();
             for (var stale : List.of(REQUEST, MINE.replace("head", "new"), MINE.replace("target", "new"),
                     MINE.replace("OPEN", "MERGED"), MINE.replace("ALICE", "other"))) {
                 current = stale;
@@ -341,9 +353,13 @@ final class ServerChecks {
                 catch (Bitbucket.ReviewChanged expected) {}
                 try { client.comment(p, "reply", false, parent, null, 0, ""); throw new AssertionError("Stale reply"); }
                 catch (Bitbucket.ReviewChanged expected) {}
+                try { client.react(p, reply, "thumbsup", true); throw new AssertionError("Stale reaction"); }
+                catch (Bitbucket.ReviewChanged expected) {}
             }
             current = MINE;
             who = "bob";
+            try { client.react(p, parent, "heart", false); throw new AssertionError("Wrong account reaction"); }
+            catch (IOException expected) { assert expected.getMessage().contains("Account changed"); }
             try { client.comment(p, "reply", false, parent, null, 0, ""); throw new AssertionError("Wrong account"); }
             catch (IOException expected) { assert expected.getMessage().contains("Account changed"); }
             who = "alice";
@@ -1549,6 +1565,8 @@ final class ServerChecks {
             assert writes.getLast().getAsJsonObject("parent").get("id").getAsInt() == 17;
             api.resolve(p, d.threads().getFirst());
             assert writes.getLast().get("version").getAsInt() == 3 && calls.getLast().endsWith("/comments/17");
+            api.react(p, d.threads().getFirst(), "+1", false);
+            assert calls.getLast().endsWith("/comments/17/reactions/%2B1");
             var rangeDrafts = new Drafts(storage, "other/alice/", p);
             rangeDrafts.add(rangeBody);
             assert rangeDrafts.preview().contains("old → head") : "Missing comparison on removed-line comment: " + rangeDrafts.preview();
