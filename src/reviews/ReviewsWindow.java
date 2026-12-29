@@ -166,7 +166,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }, error -> {
                 if (ticket != selection) return;
                 ui.comparison(full, prefs.getList(progressKey(full.pull(), false)));
-                showError(error);
+                ui.showError(error);
             });
         }
 
@@ -258,13 +258,16 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
 
         private void refresh() { refresh(""); }
 
-        private void refresh(String warning) {
+        private void refresh(String warning) { refresh(warning, 0); }
+
+        private void refresh(String warning, int retryTicket) {
             if (busy) return;
             if (api == null) { configure(); return; }
             busy = true;
             ui.status.setText("Refreshing assigned reviews…");
             background(api::inbox, inbox -> {
                 busy = false;
+                if (retryTicket != 0 && retryTicket != selection) return;
                 scope = PREFIX + host + "/" + inbox.user() + "/";
                 account = inbox.user() + "   ·   " + host;
                 notice = warning.isEmpty() ? (inbox.jiraFailed() ? "Jira unavailable" : "") : warning;
@@ -279,9 +282,13 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                         if (p.lastCandidate && "Build passed".equals(p.build)) notifyOnce(p, "Last reviewer", p.head);
                     }
                 }
-                ui.display(inbox.pulls());
+                ui.display(inbox.pulls(), retryTicket != 0);
                 updateTitle();
-            }, this::failed);
+            }, error -> {
+                busy = false;
+                if (retryTicket == 0) ui.showError(error);
+                else if (retryTicket == selection) ui.loadFailed(error, null);
+            });
         }
 
         private void updateTitle() {
@@ -328,8 +335,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 if (selection == ticket && request == fileRequest) display(result);
             }, error -> {
                 if (selection != ticket || request != fileRequest) return;
-                if (cached != null) ui.unavailable();
-                showError(error);
+                ui.loadFailed(error, busy ? null : () -> refresh("", ticket));
             });
         }
 
@@ -447,7 +453,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
             }, error -> {
                 busy = false;
                 if (drafts == store) ui.showDrafts(store);
-                showError(error);
+                ui.showError(error);
                 refresh("Submission stopped. " + store.size() + " drafts retained. " + ui.status.getText());
             });
         }
@@ -497,7 +503,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
                 }
             }, error -> {
                 if (ticket == selection && requestId == fileRequest) {
-                    showError(error);
+                    ui.showError(error);
                     if (review != null) review.progress.setText(ui.status.getText());
                 }
             });
@@ -621,12 +627,7 @@ public final class ReviewsWindow implements ToolWindowFactory, DumbAware {
 
         private void failed(Exception e) {
             busy = false;
-            showError(e);
-        }
-
-        private void showError(Exception e) {
-            ui.status.setText((e instanceof java.io.IOException || e instanceof IllegalStateException)
-                && e.getMessage() != null ? e.getMessage() : "Request failed (" + e.getClass().getSimpleName() + "). Check account and refresh.");
+            ui.showError(e);
         }
     }
 }

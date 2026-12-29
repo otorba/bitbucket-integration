@@ -74,6 +74,8 @@ Return to a recently opened PR to see its cached details immediately. Rider reme
 
 After 30 seconds or a queue refresh, selecting a cached PR also checks the PR, discussion and build in the background. **Refresh reviews** does this for the selected PR right away. An unchanged revision reuses the commits and file list. A new source, target or review commit requires a new comparison. Writes still check current server state.
 
+If the PR or your reviewer status changes between loading the queue and opening the review, Rider refreshes the queue once and reopens the PR if it is still visible. Switching away cancels the reopen. If the refreshed entry still disagrees with Bitbucket, Rider stops and shows the error. This recovery never retries comments, votes or other writes.
+
 Each tool window keeps its own in-memory caches. Reconnecting, changing account or closing the session clears them. Set these optional integers in the server profile above and refresh to adjust the limits. Values range from 0 to 512. Zero disables retention for that limit.
 
 | Setting | Default | What it limits |
@@ -85,7 +87,7 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.0
+## Scope of 0.6.1
 
 Rider creates the file tree, commit text and discussion view when you first use them. The tab counts are available as soon as the PR finishes loading. Opening a diff from a discussion also prepares the file tree for navigation. Switching PRs cancels obsolete loads and releases the previous review’s documents. Markdown previews download only the displayed revision.
 

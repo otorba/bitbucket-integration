@@ -62,7 +62,7 @@ final class ReviewPanel extends JPanel {
     Discussion discussion;
     private String pendingOverview;
     private List<String> pendingChecks;
-    private boolean pendingDiscussion, adjusting;
+    private boolean pendingDiscussion, adjusting, retrying;
     private Pull active;
     // Only indices, scroll offsets and expansion bits survive a switch. Never retain a Swing model.
     private static final class View {
@@ -190,7 +190,9 @@ final class ReviewPanel extends JPanel {
 
     List<Pull> pulls() { return pulls; }
 
-    void display(List<Pull> pulls) {
+    void display(List<Pull> pulls) { display(pulls, false); }
+
+    void display(List<Pull> pulls, boolean retry) {
         // Reconnecting clears the inbox before the new server's rows arrive.
         var counted = new HashMap<String, Pull>();
         for (var old : this.pulls) {
@@ -210,6 +212,8 @@ final class ReviewPanel extends JPanel {
         pulls.stream().map(Pull::version).distinct().sorted().forEach(versions::addItem);
         versions.setSelectedItem(old);
         render(true);
+        // render reselects by PR key. Its asynchronous load may recover only once.
+        retrying = retry;
         if (pulls.isEmpty()) views.clear();
     }
 
@@ -283,6 +287,7 @@ final class ReviewPanel extends JPanel {
     }
 
     private void changeSelection() {
+        retrying = false;
         remember();
         active = queue.getSelectedValue();
         clear();
@@ -308,9 +313,20 @@ final class ReviewPanel extends JPanel {
         select.accept(p);
     }
 
-    void unavailable() {
-        clear();
+    void loadFailed(Exception error, Runnable refresh) {
+        if (full != null) clear();
+        if (error instanceof ReviewChanged && !retrying && refresh != null) {
+            empty.setText("Review changed. Updating the queue…");
+            refresh.run();
+            return;
+        }
         empty.setText("Could not verify this review. Refresh to try again.");
+        showError(error);
+    }
+
+    void showError(Exception e) {
+        status.setText((e instanceof java.io.IOException || e instanceof IllegalStateException)
+            && e.getMessage() != null ? e.getMessage() : "Request failed (" + e.getClass().getSimpleName() + "). Check account and refresh.");
     }
 
     private void clear() {

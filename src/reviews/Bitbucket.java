@@ -209,11 +209,15 @@ final class Bitbucket implements AutoCloseable {
         return repository(p, false) + "/pull-requests/" + p.id;
     }
 
+    static final class ReviewChanged extends IOException {
+        ReviewChanged() { super("PR or reviewer changed. Refresh and review the current revision."); }
+    }
+
     private Pull check(Pull p) throws IOException, InterruptedException {
         var current = new Pull(get(API + link(p)).getAsJsonObject(), p.me, true);
         if (!current.assigned() || !p.head.equals(current.head) || !p.base.equals(current.base) ||
             p.draft != current.draft || !p.status.equals(current.status))
-            throw new IOException("PR or reviewer changed. Refresh and review the current revision.");
+            throw new ReviewChanged();
         return current;
     }
 
