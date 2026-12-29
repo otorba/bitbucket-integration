@@ -12,12 +12,12 @@ final class Pull {
     final int comments;
     private final int totalTasks;
     private final boolean assigned;
-    record Revision(String me, String key, String sourceProject, String sourceRepo, String head, String base, String reviewed) {}
+    record Revision(String me, String key, String sourceProject, String sourceRepo, String head, String base, String reviewed, boolean authored) {}
     final Revision revision;
     final String lastReviewed, status, reviewerName, reviewerSlug, sourceProject, sourceRepo;
     final String me, project, repo, source, target, head, base, title, author, description, issue, key;
     final LocalDate due;
-    final boolean draft, approved, newCommits, lastCandidate;
+    final boolean authored, draft, approved, newCommits, lastCandidate;
     final int id, approvals, reviewers, tasks;
     final List<JsonElement> participants;
     String priority = "", qa = "", build = "", version;
@@ -51,7 +51,10 @@ final class Pull {
         base = str(to, "latestCommit");
         key = project + "/" + repo + "#" + id;
         title = str(data, "title");
-        author = user(object(data, "author"));
+        var creator = object(data, "author");
+        author = user(creator);
+        boolean open = "OPEN".equals(str(data, "state"));
+        authored = open && isUser(object(creator, "user"), me);
         // The dashboard only needs the deadline. Fetch the full text and reviewers on selection.
         String text = str(data, "description");
         due = details ? null : Deadline.parse(text);
@@ -71,21 +74,21 @@ final class Pull {
         for (var entry : people) {
             var reviewer = entry.getAsJsonObject();
             var u = object(reviewer, "user");
-            if (isUser(u, me)) self = reviewer;
+            if (!authored && isUser(u, me)) self = reviewer;
             if (approved(reviewer)) yes++;
         }
         approvals = yes;
-        assigned = self != null && "OPEN".equals(str(data, "state"));
+        assigned = self != null && open;
         status = self == null ? "" : str(self, "status");
         var user = self == null ? null : object(self, "user");
         reviewerName = user == null ? "" : str(user, "name");
         reviewerSlug = user == null ? "" : str(user, "slug");
         approved = self != null && approved(self);
         lastReviewed = self == null ? "" : str(self, "lastReviewedCommit");
-        revision = new Revision(me, key, sourceProject, sourceRepo, head, base, lastReviewed);
+        revision = new Revision(me, key, sourceProject, sourceRepo, head, base, lastReviewed, authored);
         newCommits = !lastReviewed.isBlank() && !head.equals(lastReviewed);
         if (!newCommits && !lastReviewed.isBlank()) filesSinceReview = 0;
-        lastCandidate = !draft && !approved && reviewers > 1 && yes == reviewers - 1 &&
+        lastCandidate = assigned && !draft && !approved && reviewers > 1 && yes == reviewers - 1 &&
             !"CONFLICTED".equals(str(object(props, "mergeResult"), "outcome"));
     }
 
@@ -114,7 +117,7 @@ final class Pull {
 
     String snapshot() { return head + "/" + comments + "/" + totalTasks; }
 
-    boolean pending() { return !approved && !reviewed && !draft; }
+    boolean pending() { return assigned && !approved && !reviewed && !draft; }
 
     long age() {
         return Duration.between(Instant.ofEpochMilli(created), Instant.now()).toDays();

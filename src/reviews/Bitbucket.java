@@ -320,7 +320,8 @@ final class Bitbucket implements AutoCloseable {
 
     private Pull check(Pull p) throws IOException, InterruptedException {
         var current = new Pull(get(API + link(p)).getAsJsonObject(), p.me, true);
-        if (!current.assigned() || !p.head.equals(current.head) || !p.base.equals(current.base) ||
+        if (!(p.authored ? current.authored : current.assigned() && p.assigned()) ||
+            !p.key.equals(current.key) || !p.head.equals(current.head) || !p.base.equals(current.base) ||
             p.draft != current.draft || !p.status.equals(current.status))
             throw new ReviewChanged();
         return current;
@@ -409,6 +410,8 @@ final class Bitbucket implements AutoCloseable {
 
     private Details details(Pull p, Details previous, int tab) throws IOException, InterruptedException {
         var current = check(p);
+        if (current.authored)
+            return new Details(current, "", current.head, List.of(), threads(current), List.of(), "", false);
         boolean reuse = previous != null && current.sameComparison(previous.pull);
         var commits = reuse ? previous.commits : new ArrayList<String>();
         var files = reuse ? previous.files : new ArrayList<Change>();
@@ -666,6 +669,7 @@ final class Bitbucket implements AutoCloseable {
     }
 
     void vote(Pull p, String status) throws IOException, InterruptedException {
+        if (!p.assigned()) throw new IOException("Voting requires a reviewer assignment.");
         if (p.draft) throw new IOException("Cannot vote on a draft");
         var body = new JsonObject();
         var identity = new JsonObject();
@@ -684,6 +688,7 @@ final class Bitbucket implements AutoCloseable {
     }
 
     void comment(Pull p, JsonObject body, Runnable posting) throws IOException, InterruptedException {
+        if (p.authored && !body.has("parent")) throw new IOException("Choose a discussion to reply to.");
         validateWrite(p);
         posting.run();
         write(p, "POST", API + link(p) + "/comments", body);
@@ -723,6 +728,7 @@ final class Bitbucket implements AutoCloseable {
     }
 
     void resolve(Pull p, JsonObject thread) throws IOException, InterruptedException {
+        if (!p.assigned()) throw new IOException("Resolving a thread requires a reviewer assignment.");
         var body = new JsonObject();
         body.add("id", thread.get("id"));
         body.add("version", thread.get("version"));

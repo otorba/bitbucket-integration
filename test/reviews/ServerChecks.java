@@ -126,9 +126,51 @@ final class ServerChecks {
             """.formatted(end == rangeSize, end, values);
     }
 
+    private static final String MINE = REQUEST.replace("\"displayName\":\"Alex\"", "\"slug\":\"ALICE\"")
+        .replace("\"name\":\"alice\",\"slug\":\"alice-slug\"", "\"name\":\"casey\",\"slug\":\"casey\"");
+
+    private void authorDiscussion(String host) throws Exception {
+        current = MINE;
+        try (var client = new Bitbucket(host, "example")) {
+            var p = new Pull(JsonParser.parseString(MINE).getAsJsonObject(), "alice");
+            int start = calls.size();
+            var review = client.overview(p, 2);
+            assert review.discussion().messages[0].contains("Question") && review.discussion().messages[0].contains("Yes");
+            assert calls.size() == start + 2 && calls.getLast().contains("/activities?")
+                : "Author discussion requested unrelated data " + calls.subList(start, calls.size());
+            assert client.overview(p, 2) == review && calls.size() == start + 2;
+            var parent = review.data().threads().getFirst();
+            try { client.vote(p, "APPROVED"); throw new AssertionError("Self vote"); }
+            catch (IOException expected) {}
+            try { client.resolve(p, parent); throw new AssertionError("Author resolved a thread"); }
+            catch (IOException expected) {}
+            try { client.comment(p, "general", false, null, null, 0, ""); throw new AssertionError("Non-reply"); }
+            catch (IOException expected) {}
+            for (var stale : List.of(REQUEST, MINE.replace("head", "new"), MINE.replace("target", "new"),
+                    MINE.replace("OPEN", "MERGED"), MINE.replace("ALICE", "other"))) {
+                current = stale;
+                try { client.comment(p, "reply", false, parent, null, 0, ""); throw new AssertionError("Stale reply"); }
+                catch (Bitbucket.ReviewChanged expected) {}
+            }
+            current = MINE;
+            who = "bob";
+            try { client.comment(p, "reply", false, parent, null, 0, ""); throw new AssertionError("Wrong account"); }
+            catch (IOException expected) { assert expected.getMessage().contains("Account changed"); }
+            who = "alice";
+            assert writes.isEmpty();
+            client.comment(p, "reply", false, parent, null, 0, "");
+            assert calls.getLast().endsWith("/pull-requests/42/comments") && writes.size() == 1;
+            assert writes.getFirst().getAsJsonObject("parent").get("id").getAsInt() == 17;
+            assert client.cached(p) == null;
+        } finally {
+            current = REQUEST;
+            who = "alice";
+            writes.clear();
+        }
+    }
+
     private void authorChecks(String host) throws Exception {
-        var mine = REQUEST.replace("\"displayName\":\"Alex\"", "\"slug\":\"ALICE\"")
-            .replace("42,", "44,").replace("\"reviewers\"", "\"otherPeople\"");
+        var mine = MINE.replace("42,", "44,");
         String path = "/projects/DEMO/repos/repo/pull-requests/44";
         authored = mine + "," + mine.replace("\"repo\"", "\"second\"");
         try (var client = new Bitbucket(host, "example")) {
@@ -827,6 +869,7 @@ final class ServerChecks {
             var d = api.details(p);
             assert d.files().size() == 3 && d.threads().size() == 1;
             authorChecks(host);
+            authorDiscussion(host);
             activityChecks(host);
             changedDuringSelection(host);
             revisit(host);
