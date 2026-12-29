@@ -129,6 +129,69 @@ final class ServerChecks {
     static final String MINE = REQUEST.replace("\"displayName\":\"Alex\"", "\"slug\":\"ALICE\"")
         .replace("\"name\":\"alice\",\"slug\":\"alice-slug\"", "\"name\":\"casey\",\"slug\":\"casey\"");
 
+    private void authorTabs(Bitbucket client, Pull p, List<Integer> order) throws Exception {
+        int start = calls.size();
+        var review = client.overview(p, 2);
+        assert review.discussion().messages[0].contains("Question") && review.discussion().messages[0].contains("Yes");
+        assert client.overview(p, 2) == review && calls.size() == start + 2 && calls.getLast().contains("/activities?")
+            : "Author discussion requested unrelated data " + calls.subList(start, calls.size());
+
+        var owner = new ReviewPanel[1];
+        var requests = new ArrayList<Integer>();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            var panel = owner[0] = new ReviewPanel(selected -> {}, (action, thread) -> {}, () -> {});
+            panel.authored(Map.of(p.key, p), false);
+            panel.openAuthor(p.key);
+            panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
+            assert panel.tabs.getSelectedIndex() == 2 && panel.conversation.getText().contains("Question");
+            panel.addPropertyChangeListener("loadTab", e -> requests.add((Integer) e.getNewValue()));
+        });
+
+        var panel = owner[0];
+        var data = review.data();
+        for (int tab : order) {
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                assert panel.tabs.isEnabledAt(tab) : panel.tabs.getTitleAt(tab) + " disabled on My PRs";
+                panel.tabs.setSelectedIndex(tab);
+                assert requests.size() == 1 && requests.getFirst() == tab : "Unexpected tab requests " + requests;
+                if (tab == 1) assert panel.files.getRowCount() == 0;
+                else assert panel.commits.getText().isEmpty();
+            });
+            // Follow the panel's request off the Swing thread, then deliver the real loopback result.
+            int before = calls.size();
+            var loaded = client.authorTab(data, requests.removeFirst());
+            assert calls.size() == before + 2 && calls.getLast().contains(tab == 1 ? "/changes?" : "/commits?")
+                : calls.subList(before, calls.size());
+            if (tab == 1) assert loaded.commits() == data.commits();
+            else assert loaded.files() == data.files();
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                panel.authorTab(loaded);
+                assert panel.tabs.getSelectedIndex() == tab;
+                if (tab == 3) {
+                    assert panel.tabs.indexOfTab("Commits (1)") == 3 && panel.commits.getText().contains("Update plan");
+                    return;
+                }
+                assert loaded.files().size() == 3 && loaded.from().equals("mergebase");
+                assert panel.tabs.indexOfTab("Changes (3)") == 1 && panel.files.selectedFile() == loaded.files().getFirst();
+                assert panel.diff.isEnabled() && panel.preview.isEnabled() && !panel.inline.isVisible() && !panel.since.isVisible();
+                var inline = (javax.swing.JScrollPane) panel.inlineThread(loaded, 0);
+                var body = ((javax.swing.JEditorPane) inline.getViewport().getView()).getText();
+                assert body.contains("Reply") && !body.contains("Resolve");
+            });
+            data = loaded;
+        }
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            panel.tabs.setSelectedIndex(1);
+            assert panel.files.selectedFile() != null;
+            panel.tabs.setSelectedIndex(3);
+            assert panel.commits.getText().contains("Update plan");
+            assert requests.isEmpty() : "Revisiting loaded tabs requested " + requests;
+        });
+        var warm = client.overview(p, 1);
+        assert warm.data() == data && warm.discussion() == review.discussion() && warm.bytes() > review.bytes();
+        assert calls.size() == start + 6 : "Reopening an authored PR reloaded its tabs";
+    }
+
     private void authorDiscussion(String host) throws Exception {
         current = MINE;
         try (var client = new Bitbucket(host, "example")) {
@@ -136,22 +199,11 @@ final class ServerChecks {
             var mine = client.authored(null);
             var p = mine.rows().get("DEMO/repo#42");
             assert p.due == null && p.issue.isEmpty() : "Author polling parsed unused review metadata";
-            int start = calls.size();
-            var review = client.overview(p, 2);
-            assert review.discussion().messages[0].contains("Question") && review.discussion().messages[0].contains("Yes");
-            assert calls.size() == start + 2 && calls.getLast().contains("/activities?")
-                : "Author discussion requested unrelated data " + calls.subList(start, calls.size());
-            assert client.overview(p, 2) == review && calls.size() == start + 2;
-            var changes = client.authorTab(review.data(), 1);
-            assert changes.files().size() == 3 && changes.from().equals("mergebase");
-            assert calls.size() == start + 4 && calls.getLast().contains("/changes?") : calls.subList(start, calls.size());
-            var history = client.authorTab(changes, 3);
-            assert history.files() == changes.files() && history.commits().getFirst().contains("Update plan");
-            assert calls.size() == start + 6 && calls.getLast().contains("/commits?") : calls.subList(start, calls.size());
-            var warm = client.overview(p, 1);
-            assert warm.data() == history && warm.discussion() == review.discussion() && warm.bytes() > review.bytes();
-            assert calls.size() == start + 6 : "Reopening an authored PR reloaded its tabs";
-            assert client.file(history, history.files().getFirst()).equals(new Bitbucket.FilePair("before", "after"));
+            authorTabs(client, p, List.of(3, 1));
+            client.clearCaches();
+            authorTabs(client, p, List.of(1, 3));
+            var review = client.cached(p);
+            assert client.file(review.data(), review.data().files().getFirst()).equals(new Bitbucket.FilePair("before", "after"));
             var parent = review.data().threads().getFirst();
             var assigned = new Pull(JsonParser.parseString(REQUEST.replace("42,", "73,")).getAsJsonObject(), "alice");
             javax.swing.SwingUtilities.invokeAndWait(() -> {
@@ -181,7 +233,6 @@ final class ServerChecks {
                 panel.details(review.data(), review.data(), review.html(), review.discussion(), null);
                 assert !panel.approve.isEnabled() && !panel.needs.isEnabled() && !panel.mark.isEnabled();
                 assert !panel.review.isVisible() && !panel.drafts.add.isVisible() && !panel.comment.isEnabled();
-                assert panel.tabs.isEnabledAt(1) && panel.tabs.isEnabledAt(3) : "Changes and Commits disabled on My PRs";
                 assert panel.conversation.getText().contains("plan.md:2") && panel.conversation.getText().contains("Yes");
                 var doc = (HTMLDocument) panel.conversation.getDocument();
                 var link = doc.getIterator(HTML.Tag.A);
@@ -190,27 +241,10 @@ final class ServerChecks {
                 panel.conversation.fireHyperlinkUpdate(reply);
                 link.next();
                 assert !link.isValid() && replies.equals(List.of(parent));
-                var requests = new ArrayList<Integer>();
-                panel.addPropertyChangeListener("loadTab", e -> requests.add((Integer) e.getNewValue()));
-                panel.tabs.setSelectedIndex(1);
-                assert requests.equals(List.of(1)) && panel.files.getRowCount() == 0;
-                panel.authorTab(changes);
-                assert panel.tabs.indexOfTab("Changes (3)") == 1 && panel.files.selectedFile() == changes.files().getFirst();
-                assert panel.diff.isEnabled() && panel.preview.isEnabled() && !panel.inline.isVisible() && !panel.since.isVisible();
-                var inline = (javax.swing.JScrollPane) panel.inlineThread(changes, 0);
-                var body = ((javax.swing.JEditorPane) inline.getViewport().getView()).getText();
-                assert body.contains("Reply") && !body.contains("Resolve");
-                panel.tabs.setSelectedIndex(3);
-                assert requests.equals(List.of(1, 3));
-                panel.authorTab(history);
-                assert panel.tabs.indexOfTab("Commits (1)") == 3 && panel.commits.getText().contains("Update plan");
-                panel.tabs.setSelectedIndex(1);
-                panel.tabs.setSelectedIndex(3);
-                assert requests.size() == 2;
                 loads.clear();
                 panel.display(List.of(assigned));
                 panel.authored(mine.rows(), false);
-                assert loads.isEmpty() && panel.full == history;
+                assert loads.isEmpty() && panel.full == review.data();
                 panel.search.setText("42");
                 queues.setSelectedIndex(0);
                 assert panel.filter.isVisible() && panel.order.isVisible() && "All assigned".equals(panel.filter.getSelectedItem());
