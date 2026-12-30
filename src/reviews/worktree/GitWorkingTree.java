@@ -10,7 +10,10 @@ import com.intellij.openapi.vcs.*;
 import com.intellij.openapi.vcs.changes.*;
 import com.intellij.openapi.vcs.changes.ui.AsyncChangesBrowserBase;
 import com.intellij.openapi.vcs.impl.ChangesBrowserToolWindow;
+import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.vfs.newvfs.NewVirtualFile;
+import com.intellij.openapi.vfs.newvfs.RefreshQueue;
 import com.intellij.vcsUtil.VcsUtil;
 import git4idea.*;
 import git4idea.branch.*;
@@ -32,6 +35,8 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
     private final Project project;
     // Depends only on commits, so edits reuse it. Only one load runs at a time.
     private volatile Merge merge;
+    // The working tree and the shared Git directory, which is elsewhere for a linked worktree.
+    private volatile List<VirtualFile> roots = List.of();
 
     private record Merge(GitRepository repository, String head, String local, String remote, String ref, List<String> conflicts) {
         boolean covers(GitRepository repository, String head, String local, String remote) {
@@ -49,9 +54,18 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
         });
     }
 
+    @Override public void sync() {
+        // Rider's file watcher marks changed folders in memory. Without a mark this does no I/O.
+        var changed = roots.stream().filter(it -> it instanceof NewVirtualFile file && file.isDirty()).toList();
+        if (!changed.isEmpty()) RefreshQueue.getInstance().refresh(true, true, null, changed);
+    }
+
     private Comparison compare() throws VcsException {
         var repository = repository();
         if (repository == null) return new Notice("This project has no Git repository.", false);
+        var git = LocalFileSystem.getInstance().findFileByIoFile(
+            repository.getRepositoryFiles().getRefsHeadsFile().getParentFile().getParentFile());
+        roots = git == null ? List.of(repository.getRoot()) : List.of(repository.getRoot(), git);
         String branch = repository.getCurrentBranchName(), head = repository.getCurrentRevision();
         if (branch == null || head == null) return new Notice("Check out a branch to compare it with its parent.", false);
         String name = GitConfigUtil.getValue(project, repository.getRoot(), key(branch));

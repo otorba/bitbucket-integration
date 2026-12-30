@@ -44,6 +44,7 @@ Keep the queue near one third of the bottom dock. Stack it above the review in a
 
 * Use a tool window separate from Bitbucket Reviews. Compare the working tree with the latest commit of the parent branch in `branch.<name>.parent`. Use Rider's own comparison panel. When the parent is unset or gone, explain that and offer to select one. Save the choice to the same Git setting.
 * Refresh after file, branch and repository changes, including unsaved edits to tracked files. Run one comparison at a time, merge bursts and wait at least as long as the last comparison took. A hidden window runs nothing until it is shown.
+* While visible, notice changes made outside Rider without waiting for its window to be activated. Check only what the file watcher has already marked, so an idle repository costs no disk access.
 * Leave the tree, selection and open diff alone when the files, their status and the parent commit are unchanged. Keep the last files when Git fails. Release the tree when the branch or parent changes.
 * Show **Conflicts** when merging the parent into the current commit needs manual resolution, and name the files. Use the pushed parent when the local one is behind it. Repeat the check only when one of the commits changes.
 * Never fetch, merge or change files on its own. Reviews must work without the Git plugin or a checkout.

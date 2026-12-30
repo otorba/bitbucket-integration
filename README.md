@@ -40,7 +40,7 @@ The **Working Tree Diff** tool window compares your checked-out branch, includin
 
 * The parent is the `branch.<name>.parent` value in the repository's Git config. If it is missing or names a deleted branch, choose **Select parent branch…** and type to filter the list. The choice is saved to the same setting. **Change parent…** replaces it.
 * Files are compared with the latest commit of the parent branch you have locally, so work that others added to the parent also appears. If the parent was never checked out here, the window uses its `origin` copy.
-* The list updates after edits, commits, checkouts and fetches. Unsaved edits to tracked files count. New files appear once you add them to Git. A hidden window does no work and catches up when you open it.
+* The list updates after edits, commits, checkouts and fetches. Unsaved edits to tracked files count. New files appear once you add them to Git. While the window is visible, changes made outside Rider, such as in a terminal or by a coding agent, are picked up within a few seconds without switching to Rider. A hidden window does no work and catches up when you open it.
 * **Conflicts** means that merging the parent needs manual resolution. Hover over it for the files. The check uses committed work only and prefers the parent's `origin` copy when your local one is behind. It never fetches, so fetch first to match Bitbucket's latest state. It needs Git 2.38 or later.
 * In a project with several repositories, the window follows the one selected in Rider's branch widget.
 

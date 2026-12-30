@@ -16,6 +16,8 @@ public final class WorkingTreeChecks {
             whenManyFilesChange_runsOneComparison();
             whenFilesChangeDuringComparison_comparesAgainAfterwards();
             whenFilesChangeInHiddenWindow_waitsUntilItIsShown();
+            whenWindowIsVisible_looksForOutsideChanges();
+            whenWindowIsHiddenOrClosed_stopsLookingForOutsideChanges();
             whenComparisonIsUnchanged_leavesTreeAlone();
             whenComparisonChanges_updatesTree();
             whenAnotherBranchIsCheckedOut_replacesTree();
@@ -24,6 +26,8 @@ public final class WorkingTreeChecks {
             whenConflictsAreResolved_hidesWarning();
             whenGitFails_keepsLastFiles();
             whenWindowClosesDuringComparison_ignoresLateResult();
+            // A visible panel keeps a repeating timer, which would keep the test process alive.
+            Git.opened.forEach(WorkingTreePanel::dispose);
         });
     }
 
@@ -32,12 +36,16 @@ public final class WorkingTreeChecks {
         final ArrayDeque<Consumer<Comparison>> running = new ArrayDeque<>();
         final List<Files> trees = new ArrayList<>();
         final WorkingTreePanel panel = new WorkingTreePanel(this);
-        int comparisons;
+        static final List<WorkingTreePanel> opened = new ArrayList<>();
+        int comparisons, syncs;
+
+        Git() { opened.add(panel); }
 
         @Override public void load(Consumer<Comparison> done) {
             comparisons++;
             running.add(done);
         }
+        @Override public void sync() { syncs++; }
         @Override public void chooseParent(JComponent owner, Runnable done) { done.run(); }
         @Override public WorkingTreePanel.Tree tree(Diff diff) {
             trees.add(new Files());
@@ -50,8 +58,10 @@ public final class WorkingTreeChecks {
             answer(result);
         }
         // Elapses the wait after an edit if the panel scheduled one.
-        void elapse() {
-            if (panel.delay.isRunning()) for (var listener : panel.delay.getActionListeners()) listener.actionPerformed(null);
+        void elapse() { fire(panel.delay); }
+
+        static void fire(javax.swing.Timer timer) {
+            if (timer.isRunning()) for (var listener : timer.getActionListeners()) listener.actionPerformed(null);
         }
     }
 
@@ -151,6 +161,35 @@ public final class WorkingTreeChecks {
 
         // Assert
         assert hidden == 1 && git.comparisons == 2 : hidden + " then " + git.comparisons;
+    }
+
+    private static void whenWindowIsVisible_looksForOutsideChanges() {
+        // Arrange
+        var git = new Git();
+        git.open(edited("a.txt"));
+
+        // Act
+        Git.fire(git.panel.sync);
+        Git.fire(git.panel.sync);
+
+        // Assert
+        assert git.syncs == 2 && git.panel.sync.isRepeats() : git.syncs;
+    }
+
+    private static void whenWindowIsHiddenOrClosed_stopsLookingForOutsideChanges() {
+        record Row(String reason, Consumer<WorkingTreePanel> leave) {}
+        for (var row : List.of(new Row("hidden", WorkingTreePanel::removeNotify), new Row("closed", WorkingTreePanel::dispose))) {
+            // Arrange
+            var git = new Git();
+            git.open(edited("a.txt"));
+
+            // Act
+            row.leave().accept(git.panel);
+            Git.fire(git.panel.sync);
+
+            // Assert
+            assert git.syncs == 0 && !git.panel.sync.isRunning() : row.reason();
+        }
     }
 
     private static void whenComparisonIsUnchanged_leavesTreeAlone() {

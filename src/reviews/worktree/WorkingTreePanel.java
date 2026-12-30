@@ -13,11 +13,13 @@ import static reviews.ui.Controls.*;
 
 // Keeps the comparison with the parent branch current while the tool window is visible. All state belongs to the Swing thread.
 final class WorkingTreePanel extends JPanel implements Disposable {
-    private static final int DELAY = 300, LISTED_CONFLICTS = 10;
+    private static final int DELAY = 300, SYNC = 2_000, LISTED_CONFLICTS = 10;
 
     // Git and Rider's change tree. Results return on the Swing thread.
     interface Source {
         void load(Consumer<Comparison> done);
+        // Looks for files changed outside Rider, which otherwise go unnoticed until its window is activated.
+        void sync();
         void chooseParent(JComponent owner, Runnable done);
         Tree tree(Diff diff);
     }
@@ -32,6 +34,7 @@ final class WorkingTreePanel extends JPanel implements Disposable {
     final JLabel conflicts = label("Conflicts");
     final JButton choose = new JButton();
     final Timer delay = new Timer(DELAY, e -> load());
+    final Timer sync;
     private Tree tree;
     private Diff shown;
     private long started;
@@ -41,6 +44,7 @@ final class WorkingTreePanel extends JPanel implements Disposable {
         super(new BorderLayout());
         this.source = source;
         delay.setRepeats(false);
+        sync = new Timer(SYNC, e -> source.sync());
         conflicts.setIcon(AllIcons.General.Warning);
         conflicts.setForeground(AMBER);
         conflicts.setVisible(false);
@@ -48,7 +52,10 @@ final class WorkingTreePanel extends JPanel implements Disposable {
         choose.addActionListener(e -> source.chooseParent(choose, this::refresh));
         add(row(status, conflicts, choose), BorderLayout.NORTH);
         addHierarchyListener(e -> {
-            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) refresh();
+            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) return;
+            if (isShowing()) sync.start();
+            else sync.stop();
+            refresh();
         });
     }
 
@@ -128,6 +135,7 @@ final class WorkingTreePanel extends JPanel implements Disposable {
     @Override public void dispose() {
         disposed = true;
         delay.stop();
+        sync.stop();
         clear();
     }
 }
