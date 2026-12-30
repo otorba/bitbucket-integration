@@ -15,15 +15,17 @@ unzip -Z1 "$work/plugins/BitbucketReviews/lib/bitbucket-reviews.jar" |
 test -s "$work/probe/review-classes.txt"
 (cd "$work/probe" && zip -qr "$work/plugins/probe/lib/probe.jar" .)
 python3 - "$sdk" "$work" <<'PY'
-import json, os, subprocess, sys
+import glob, json, os, subprocess, sys
 sdk, work = sys.argv[1:]
 with open(sdk + "/Resources/product-info.json") as f:
     launch = json.load(f)["launch"][0]
 args = [s.replace("$APP_PACKAGE", os.path.dirname(sdk)) for s in launch["additionalJvmArguments"]]
 classpath = os.pathsep.join(sdk + "/lib/" + jar for jar in launch["bootClassPathJarNames"])
-# Resolve the ZIP using only the jars on this build's actual Rider boot path.
+# Resolve the ZIP using only the jars on this build's actual Rider boot path, plus the Git plugin and its modules.
 subprocess.run([sdk + "/jbr/Contents/Home/bin/java", "-Djava.awt.headless=true", "-cp",
-                classpath + os.pathsep + work + "/plugins/BitbucketReviews/lib/*" + os.pathsep + work + "/probe",
+                os.pathsep.join([classpath, work + "/plugins/BitbucketReviews/lib/*", work + "/probe",
+                                 sdk + "/plugins/vcs-git/lib/*",
+                                 *glob.glob(sdk + "/lib/intellij.platform.vcs*.jar")]),
                 "smoke.Starter"], check=True)
 cmd = [sdk + "/jbr/Contents/Home/bin/java", "@" + sdk + "/bin/rider.vmoptions", *args,
        "-Djava.awt.headless=true", "-Didea.home.path=" + sdk, "-Didea.config.path=" + work + "/config",

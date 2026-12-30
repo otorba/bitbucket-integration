@@ -11,14 +11,15 @@ if [[ ! -x "$jdk/bin/javac" || ! -d "$sdk/lib" ]]; then
   echo "Set RIDER_HOME to Rider's Contents directory and JDK_HOME to a JDK 21+." >&2
   exit 1
 fi
+git="$sdk/plugins/vcs-git/lib/*"
 mkdir -p build
 work=$(mktemp -d "$PWD/build/check.XXXXXXXX")
 mkdir -p "$work/BitbucketReviews/lib" "$work/classes" "$work/tests"
 compile() {
-  "$jdk/bin/javac" -encoding UTF-8 -proc:none --release 21 -cp "$sdk/lib/*:$work/classes" "$@"
+  "$jdk/bin/javac" -encoding UTF-8 -proc:none --release 21 -cp "$sdk/lib/*:$git:$work/classes" "$@"
 }
 # Dependencies point left. Each package compiles against only the ones before it, so a reverse import fails here.
-packages=(model ui discussion bitbucket drafts queue diff .)
+packages=(model ui discussion bitbucket drafts queue diff worktree .)
 for package in "${packages[@]}"; do
   compile -d "$work/classes" src/reviews/"$package"/*.java
 done
@@ -29,7 +30,7 @@ for dir in src/reviews/*/; do
   fi
 done
 mkdir -p "$work/classes/META-INF" "$work/classes/icons"
-cp resources/META-INF/plugin.xml "$work/classes/META-INF/"
+cp resources/META-INF/*.xml "$work/classes/META-INF/"
 cp resources/icons/*.svg "$work/classes/icons/"
 (cd "$work/classes" && zip -q -r "$work/BitbucketReviews/lib/bitbucket-reviews.jar" .)
 find test/{rules,ui,loopback,support} -name '*.java' > "$work/tests.txt"
@@ -39,7 +40,7 @@ mkdir -p "$work/home"
 "$jdk/bin/java" --add-opens=java.desktop/javax.swing=ALL-UNNAMED \
   --add-opens=java.desktop/javax.swing.plaf.basic=ALL-UNNAMED --enable-native-access=ALL-UNNAMED \
   "-Djna.boot.library.path=$sdk/lib/jna/aarch64:$sdk/lib/jna/amd64" -Djava.awt.headless=true -ea \
-  "-Duser.home=$work/home" -cp "$work/tests:$work/BitbucketReviews/lib/*:$sdk/lib/*" reviews.Checks "${@:2}"
+  "-Duser.home=$work/home" -cp "$work/tests:$work/BitbucketReviews/lib/*:$sdk/lib/*:$git" reviews.Checks "${@:2}"
 if (( $# )); then exit 0; fi
 (cd "$work" && zip -qr BitbucketReviews.zip BitbucketReviews)
 mv "$work/BitbucketReviews.zip" build/

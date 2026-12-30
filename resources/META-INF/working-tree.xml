@@ -1,0 +1,2 @@
+<!-- Lets the Working Tree tab use the Git plugin when it is enabled. ReviewsWindow adds the tab. -->
+<idea-plugin/>

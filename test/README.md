@@ -22,6 +22,7 @@ Production classes live in feature packages under [src/reviews](../src/reviews).
 | Changes since review | `bitbucket`, `queue` | `ReviewChanges`, `QueueCounts`, `QueueRow` | Comparison, VisibleCounts, QueueCounts |
 | Discussions and reactions | `discussion` | `Markdown`, `Discussion`, `Reaction`, `DiscussionView`, `EmojiPicker` | Markdown, Discussion, DiscussionJump, Emoji, Reactions |
 | Diff and progress | `diff`, `reviews` | `ReviewDialog`, `ReviewDiff`, `ChangedFiles`, `CommentNavigation` | Anchors, Navigation, ReviewProgress, LargeDiff |
+| Working tree comparison | `worktree` | `WorkingTreeTab`, `GitWorkingTree`, `ParentBranch` | WorkingTree, ParentBranch |
 | Drafts and review actions | `drafts`, `reviews`, `bitbucket` | `Drafts`, `DraftPanel`, `CommentForm`, `ReviewActions`, `Bitbucket` | Drafts, DraftPanel, BatchSubmission, ReviewActions, AuthorActions |
 
 ## Add a behavior

@@ -40,6 +40,14 @@ Keep the queue near one third of the bottom dock. Stack it above the review in a
 * Offer **Show in diff** on file and line threads anchored to the full PR. Load missing changes on demand without switching away from Discussion. Follow the latest requested thread, cancel the jump on navigation, and reuse the file tree index for subsequent lookups. Keep inline replies attached to the original thread.
 * Recheck identity, open state, authorship, PR key, both revisions and draft status before posting replies. Keep votes, new threads, resolution and the last-review comparison exclusive to assigned reviews.
 
+## Working Tree
+
+* Compare the working tree with the latest commit of the parent branch in `branch.<name>.parent`. Use Rider's own comparison panel. When the parent is unset or gone, explain that and offer to select one. Save the choice to the same Git setting.
+* Refresh after file, branch and repository changes, including unsaved edits to tracked files. Run one comparison at a time, merge bursts and wait at least as long as the last comparison took. A hidden tab runs nothing until it is shown.
+* Leave the tree, selection and open diff alone when the files, their status and the parent commit are unchanged. Keep the last files when Git fails. Release the tree when the branch or parent changes.
+* Show **Conflicts** when merging the parent into the current commit needs manual resolution, and name the files. Use the pushed parent when the local one is behind it. Repeat the check only when one of the commits changes.
+* Never fetch, merge or change files on its own. Reviews must work without the Git plugin or a checkout.
+
 ## Server profiles
 
 The HTTPS URL comes from the user's account settings. Store the personal token in Rider Password Safe, scoped to that server. A project cannot supply the destination or override authentication. The [local profile format](README.md#optional-server-profiles) controls target grouping, priority order and Jira QA checks. Only use the matching profile, and keep the inbox usable when Jira is unavailable.
@@ -94,5 +102,6 @@ Authors and reviewers can hover over a reaction in Discussion, the diff or the p
 10. Open a thread from Discussion and use the unresolved arrows to navigate within a file and across files. Check the counter, wraparound in both directions and unchanged file checkmarks. Showing resolved threads must leave the count unchanged. With no eligible threads, both arrows must be disabled.
 11. Focus the diff editor and use the shortcuts for next and previous unresolved comment, then next unreviewed file. Verify the file, counter and unchanged progress after each jump. Confirm disabled buttons cannot be triggered by keyboard.
 12. Insert emoji in a reply and cancel. Hover over reaction counts in Discussion, in the diff and in the React picker. Cancel the picker. Only click reaction counts on loopback. Check addition, removal, stale accounts and stale revisions there.
+13. Open **Working Tree** on a branch without a parent, select one and check the files. Edit a file without saving, save it, commit and switch branches. Each step must update the list without moving the selection. Check **Conflicts** against a branch that Bitbucket marks as conflicted.
 
 See the [Bitbucket Data Center REST reference](https://developer.atlassian.com/server/bitbucket/rest/v1002/api-group-pull-requests/) for the PR endpoints.

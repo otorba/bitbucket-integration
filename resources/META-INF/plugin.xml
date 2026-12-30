@@ -6,6 +6,7 @@
     <idea-version since-build="261" until-build="261.*"/>
     <description>Review assigned Bitbucket Data Center pull requests and reply to discussions on your own PRs in Rider. Includes native diffs, local drafts, batch comments, deadlines and optional Jira checks.</description>
     <depends>com.intellij.modules.rider</depends>
+    <depends optional="true" config-file="working-tree.xml">Git4Idea</depends>
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="Bitbucket Reviews" anchor="bottom" icon="/icons/bitbucketReviews.svg"
                     factoryClass="reviews.ReviewsWindow"/>

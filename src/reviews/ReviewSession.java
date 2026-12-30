@@ -67,7 +67,7 @@ final class ReviewSession implements Disposable {
         });
         timer = new ActivityTimer(
             () -> api != null && !disposed && !busy && checking == null && open.idle(),
-            window::isVisible, () -> alerts, () -> refreshAssigned("", 0), this::checkActivity);
+            ui::isShowing, () -> alerts, () -> refreshAssigned("", 0), this::checkActivity);
         ui.queue.addPropertyChangeListener("myPRs", event -> {
             if (!ui.queue.mine()) pendingAuthor = null;
             else if (!account.isEmpty() && !authorUpdate()) refresh();

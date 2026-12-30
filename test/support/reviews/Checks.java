@@ -3,6 +3,8 @@ package reviews;
 import java.util.*;
 import reviews.bitbucket.RetentionChecks;
 import reviews.model.DeadlinesChecks;
+import reviews.worktree.ParentBranchChecks;
+import reviews.worktree.WorkingTreeChecks;
 
 public final class Checks {
     @FunctionalInterface
@@ -29,6 +31,7 @@ public final class Checks {
         suites.put("Markdown", MarkdownChecks::run);
         suites.put("Anchors", AnchorsChecks::run);
         suites.put("Drafts", DraftsChecks::run);
+        suites.put("ParentBranch", ParentBranchChecks::run);
         // ui
         suites.put("Badge", BadgeChecks::run);
         suites.put("Emoji", EmojiChecks::run);
@@ -39,6 +42,7 @@ public final class Checks {
         suites.put("Navigation", NavigationChecks::run);
         suites.put("LargeDiff", LargeDiffChecks::run);
         suites.put("QueueCounts", QueueCountsChecks::run);
+        suites.put("WorkingTree", WorkingTreeChecks::run);
         // loopback
         suites.put("Inbox", InboxChecks::run);
         suites.put("AuthoredActivity", AuthoredActivityChecks::run);

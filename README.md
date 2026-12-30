@@ -34,9 +34,21 @@ An orange dot on the Bitbucket Reviews icon means someone else added a comment o
 
 The dot is local to this Rider session. Reading a PR in another app does not clear it. Edits and additions offset by deletions between checks may go unnoticed.
 
+## Working Tree
+
+The **Working Tree** tab compares your checked-out branch, including uncommitted edits, with its parent branch. It shows the same file tree and diffs as Rider's **Show Diff with Working Tree** and keeps them current while you work.
+
+* The parent is the `branch.<name>.parent` value in the repository's Git config. If it is missing or names a deleted branch, choose **Select parent branch…** and type to filter the list. The choice is saved to the same setting. **Change parent…** replaces it.
+* Files are compared with the latest commit of the parent branch you have locally, so work that others added to the parent also appears. If the parent was never checked out here, the tab uses its `origin` copy.
+* The list updates after edits, commits, checkouts and fetches. Unsaved edits to tracked files count. New files appear once you add them to Git. A hidden tab does no work and catches up when you open it.
+* **Conflicts** means that merging the parent needs manual resolution. Hover over it for the files. The check uses committed work only and prefers the parent's `origin` copy when your local one is behind. It never fetches, so fetch first to match Bitbucket's latest state. It needs Git 2.38 or later.
+* In a project with several repositories, the tab follows the one selected in Rider's branch widget.
+
+The tab needs Rider's bundled Git plugin. Without it, the rest of Bitbucket Reviews works as before.
+
 ## Finding new activity in assigned reviews
 
-Once the queue has loaded, Rider checks the reviewer dashboard every **30 seconds** while the tool window is visible. With the window hidden it checks every **two minutes** if Alerts is enabled and pauses otherwise. Checks wait while a diff is open or a request is busy. Repeated failures increase the interval up to ten minutes.
+Once the queue has loaded, Rider checks the reviewer dashboard every **30 seconds** while the **Reviews** tab is visible. With the tab or window hidden it checks every **two minutes** if Alerts is enabled and pauses otherwise. Checks wait while a diff is open or a request is busy. Repeated failures increase the interval up to ten minutes.
 
 * **New comments** marks an increase in Bitbucket’s dashboard comment count since the previous check. Open **Discussion** to clear the indicator. Edits or a deletion and addition with the same net count may go unmarked.
 * **New commits** marks a changed source commit. Open **Changes** or **Commits** to clear the indicator. The **New commits** filter and file counts still use your last Bitbucket review.

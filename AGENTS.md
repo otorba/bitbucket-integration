@@ -34,10 +34,12 @@ Each folder under `src/reviews` is one feature and one Java package. A package m
 | `drafts` | Saved drafts, batch submission, the comment form and the drafts tab. |
 | `queue` | The queue tabs and filters, row text, visible file counts, polling, alerts and the author badge. |
 | `diff` | File tree, inline threads and unresolved navigation. |
+| `worktree` | The Working Tree tab: parent branch lookup, comparison, conflict check and refresh. The only package that uses the Git plugin. |
 | `reviews` | `ReviewsWindow`, `ReviewSession`, `OpenReview`, `ReviewActions`, `ReviewPanel`, `ReviewHeader` and `ReviewDialog`, which connect the features. |
 
 - `build.sh` compiles the packages in this order, so a reverse import fails the build. Add a new package to its `packages` list. When two features need the same code, move it to the earliest package that fits. When a feature needs something from the window, pass a callback.
 - Put new code in the package of its feature and keep members package-private until another package needs them. `reviews` should connect features, so move logic that belongs to one feature out of it.
+- The Git plugin is an optional dependency. Only `ReviewsWindow` may call `worktree`, and only when that plugin is loaded. `GitWorkingTree` talks to Git and Rider’s comparison panel. `WorkingTreeTab` decides when to compare and what to redraw.
 - `plugin.xml` names `ReviewsWindow` and `ReviewDiff` by their full class names. Update it when moving either, then run the smoke check.
 - `ReviewSession` owns the connection, refresh timer, queue updates and background jobs. `OpenReview` owns the selected review, its loads, diff window and drafts. `ReviewActions` confirms and sends votes, comments, reactions and draft changes. Return UI updates through `onUi`. Invalidate late responses on selection changes, cancellation and disposal. Scope listeners to the owning panel or viewer.
 - `Bitbucket` coordinates review reads, revision checks, writes and cache invalidation. `BitbucketHttp` owns transport, response limits and pagination. Follow the server’s `nextPageStart`. `ReviewChanges` validates both hashes on every changes page and shares comparison logic across queue counts and opened reviews. `Pull`, `Deadline` and `ServerSettings` handle reviewer state and configuration.
