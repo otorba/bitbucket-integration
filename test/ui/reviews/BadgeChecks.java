@@ -8,7 +8,7 @@ import static reviews.ReviewSamples.*;
 
 final class BadgeChecks {
     static void run() throws Exception {
-        whenPluginIsPackaged_hasLightAndDarkReviewIcons();
+        whenPluginIsPackaged_hasLightAndDarkWindowIcons();
         whenWindowIsFocused_paintsVisibleStroke();
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             whenDashboardIsQuiet_keepsOriginalIcon();
@@ -20,18 +20,20 @@ final class BadgeChecks {
         });
     }
 
-    private static void whenPluginIsPackaged_hasLightAndDarkReviewIcons() throws Exception {
-        // Arrange
-        var xml = javax.xml.parsers.DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder();
+    private static void whenPluginIsPackaged_hasLightAndDarkWindowIcons() throws Exception {
+        for (String file : List.of("plugin.xml", "working-tree.xml")) {
+            // Arrange
+            var xml = javax.xml.parsers.DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder();
 
-        // Act
-        try (var descriptor = ReviewsWindow.class.getResourceAsStream("/META-INF/plugin.xml")) {
-            var window = xml.parse(descriptor).getElementsByTagName("toolWindow").item(0);
-            var icon = window.getAttributes().getNamedItem("icon").getNodeValue();
+            // Act
+            try (var descriptor = ReviewsWindow.class.getResourceAsStream("/META-INF/" + file)) {
+                var window = xml.parse(descriptor).getElementsByTagName("toolWindow").item(0);
+                var icon = window.getAttributes().getNamedItem("icon").getNodeValue();
 
-            // Assert
-            assert icon.endsWith(".svg") : "Expected a distinct review icon, got " + icon;
-            assert ReviewsWindow.class.getResource(icon.replace(".svg", "_dark.svg")) != null : "Missing dark icon";
+                // Assert
+                assert icon.endsWith(".svg") && ReviewsWindow.class.getResource(icon) != null : file + " has no icon at " + icon;
+                assert ReviewsWindow.class.getResource(icon.replace(".svg", "_dark.svg")) != null : file + " has no dark icon";
+            }
         }
     }
 

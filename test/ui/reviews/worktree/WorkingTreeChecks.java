@@ -15,7 +15,7 @@ public final class WorkingTreeChecks {
             whenParentIsSelected_showsItsFiles();
             whenManyFilesChange_runsOneComparison();
             whenFilesChangeDuringComparison_comparesAgainAfterwards();
-            whenFilesChangeInHiddenTab_waitsUntilItIsShown();
+            whenFilesChangeInHiddenWindow_waitsUntilItIsShown();
             whenComparisonIsUnchanged_leavesTreeAlone();
             whenComparisonChanges_updatesTree();
             whenAnotherBranchIsCheckedOut_replacesTree();
@@ -23,15 +23,15 @@ public final class WorkingTreeChecks {
             whenMergeNeedsResolution_warnsAndNamesFiles();
             whenConflictsAreResolved_hidesWarning();
             whenGitFails_keepsLastFiles();
-            whenTabClosesDuringComparison_ignoresLateResult();
+            whenWindowClosesDuringComparison_ignoresLateResult();
         });
     }
 
-    // Git runs outside the process and Rider's change tree needs a running IDE. The tab and its timer are real.
-    private static final class Git implements WorkingTreeTab.Source {
+    // Git runs outside the process and Rider's change tree needs a running IDE. The panel and its timer are real.
+    private static final class Git implements WorkingTreePanel.Source {
         final ArrayDeque<Consumer<Comparison>> running = new ArrayDeque<>();
         final List<Files> trees = new ArrayList<>();
-        final WorkingTreeTab tab = new WorkingTreeTab(this);
+        final WorkingTreePanel panel = new WorkingTreePanel(this);
         int comparisons;
 
         @Override public void load(Consumer<Comparison> done) {
@@ -39,23 +39,23 @@ public final class WorkingTreeChecks {
             running.add(done);
         }
         @Override public void chooseParent(JComponent owner, Runnable done) { done.run(); }
-        @Override public WorkingTreeTab.Tree tree(Diff diff) {
+        @Override public WorkingTreePanel.Tree tree(Diff diff) {
             trees.add(new Files());
             return trees.getLast();
         }
 
         void answer(Comparison result) { running.remove().accept(result); }
         void open(Comparison result) {
-            tab.addNotify();
+            panel.addNotify();
             answer(result);
         }
-        // Elapses the wait after an edit if the tab scheduled one.
+        // Elapses the wait after an edit if the panel scheduled one.
         void elapse() {
-            if (tab.delay.isRunning()) for (var listener : tab.delay.getActionListeners()) listener.actionPerformed(null);
+            if (panel.delay.isRunning()) for (var listener : panel.delay.getActionListeners()) listener.actionPerformed(null);
         }
     }
 
-    private static final class Files implements WorkingTreeTab.Tree {
+    private static final class Files implements WorkingTreePanel.Tree {
         final JLabel view = new JLabel();
         final List<List<String>> updates = new ArrayList<>();
         boolean disposed;
@@ -88,8 +88,8 @@ public final class WorkingTreeChecks {
             git.open(new Notice("feature has no parent branch.", choose));
 
             // Assert
-            assert git.tab.status.getText().equals("feature has no parent branch.") : git.tab.status.getText();
-            assert git.tab.choose.isVisible() == choose && (!choose || git.tab.choose.getText().equals("Select parent branch…"));
+            assert git.panel.status.getText().equals("feature has no parent branch.") : git.panel.status.getText();
+            assert git.panel.choose.isVisible() == choose && (!choose || git.panel.choose.getText().equals("Select parent branch…"));
         }
     }
 
@@ -99,12 +99,12 @@ public final class WorkingTreeChecks {
         git.open(new Notice("feature has no parent branch.", true));
 
         // Act
-        git.tab.choose.doClick(0);
+        git.panel.choose.doClick(0);
         git.answer(edited("a.txt"));
 
         // Assert
         assert git.trees.getLast().updates.equals(List.of(List.of("MODIFIED /repo/a.txt"))) : git.trees.getLast().updates;
-        assert git.trees.getLast().view.getParent() == git.tab && git.tab.status.getText().equals("Parent main");
+        assert git.trees.getLast().view.getParent() == git.panel && git.panel.status.getText().equals("Parent main");
     }
 
     private static void whenManyFilesChange_runsOneComparison() {
@@ -113,7 +113,7 @@ public final class WorkingTreeChecks {
         git.open(edited("a.txt"));
 
         // Act
-        for (int i = 0; i < 50; i++) git.tab.changed();
+        for (int i = 0; i < 50; i++) git.panel.changed();
         int during = git.comparisons;
         git.elapse();
 
@@ -124,10 +124,10 @@ public final class WorkingTreeChecks {
     private static void whenFilesChangeDuringComparison_comparesAgainAfterwards() {
         // Arrange
         var git = new Git();
-        git.tab.addNotify();
+        git.panel.addNotify();
 
         // Act
-        git.tab.changed();
+        git.panel.changed();
         git.elapse();
         int during = git.comparisons;
         git.answer(edited("a.txt"));
@@ -137,17 +137,17 @@ public final class WorkingTreeChecks {
         assert during == 1 && git.comparisons == 2 : during + " then " + git.comparisons;
     }
 
-    private static void whenFilesChangeInHiddenTab_waitsUntilItIsShown() {
+    private static void whenFilesChangeInHiddenWindow_waitsUntilItIsShown() {
         // Arrange
         var git = new Git();
         git.open(edited("a.txt"));
-        git.tab.removeNotify();
+        git.panel.removeNotify();
 
         // Act
-        git.tab.changed();
+        git.panel.changed();
         git.elapse();
         int hidden = git.comparisons;
-        git.tab.addNotify();
+        git.panel.addNotify();
 
         // Assert
         assert hidden == 1 && git.comparisons == 2 : hidden + " then " + git.comparisons;
@@ -159,7 +159,7 @@ public final class WorkingTreeChecks {
         git.open(edited("a.txt"));
 
         // Act
-        git.tab.changed();
+        git.panel.changed();
         git.elapse();
         git.answer(edited("a.txt"));
 
@@ -179,7 +179,7 @@ public final class WorkingTreeChecks {
             git.open(edited("a.txt"));
 
             // Act
-            git.tab.changed();
+            git.panel.changed();
             git.elapse();
             git.answer(row.next());
 
@@ -195,13 +195,13 @@ public final class WorkingTreeChecks {
         git.open(edited("a.txt"));
 
         // Act
-        git.tab.changed();
+        git.panel.changed();
         git.elapse();
         git.answer(diff("hotfix", "1", List.of(), change("a.txt", FileStatus.MODIFIED)));
 
         // Assert
         assert git.trees.size() == 2 && git.trees.getFirst().disposed && git.trees.getFirst().view.getParent() == null;
-        assert git.trees.getLast().view.getParent() == git.tab && git.trees.getLast().updates.size() == 1;
+        assert git.trees.getLast().view.getParent() == git.panel && git.trees.getLast().updates.size() == 1;
     }
 
     private static void whenParentIsRemoved_releasesTree() {
@@ -210,12 +210,12 @@ public final class WorkingTreeChecks {
         git.open(diff("feature", "1", List.of("a.txt"), change("a.txt", FileStatus.MODIFIED)));
 
         // Act
-        git.tab.changed();
+        git.panel.changed();
         git.elapse();
         git.answer(new Notice("Parent branch main no longer exists.", true));
 
         // Assert
-        assert git.trees.getFirst().disposed && git.trees.getFirst().view.getParent() == null && !git.tab.conflicts.isVisible();
+        assert git.trees.getFirst().disposed && git.trees.getFirst().view.getParent() == null && !git.panel.conflicts.isVisible();
     }
 
     private static void whenMergeNeedsResolution_warnsAndNamesFiles() {
@@ -232,8 +232,8 @@ public final class WorkingTreeChecks {
             git.open(diff("feature", "1", row.files(), change("a.txt", FileStatus.MODIFIED)));
 
             // Assert
-            assert git.tab.conflicts.isVisible() && git.tab.conflicts.getText().equals("Conflicts");
-            assert git.tab.conflicts.getToolTipText().equals(row.tooltip()) : git.tab.conflicts.getToolTipText();
+            assert git.panel.conflicts.isVisible() && git.panel.conflicts.getText().equals("Conflicts");
+            assert git.panel.conflicts.getToolTipText().equals(row.tooltip()) : git.panel.conflicts.getToolTipText();
         }
     }
 
@@ -243,12 +243,12 @@ public final class WorkingTreeChecks {
         git.open(diff("feature", "1", List.of("a.txt"), change("a.txt", FileStatus.MODIFIED)));
 
         // Act
-        git.tab.changed();
+        git.panel.changed();
         git.elapse();
         git.answer(edited("a.txt"));
 
         // Assert
-        assert !git.tab.conflicts.isVisible();
+        assert !git.panel.conflicts.isVisible();
     }
 
     private static void whenGitFails_keepsLastFiles() {
@@ -257,20 +257,20 @@ public final class WorkingTreeChecks {
         git.open(edited("a.txt"));
 
         // Act
-        git.tab.changed();
+        git.panel.changed();
         git.elapse();
         git.answer(new Failure("Could not compare with the parent branch: locked"));
 
         // Assert
-        assert git.tab.status.getText().equals("Could not compare with the parent branch: locked");
-        assert !git.trees.getFirst().disposed && git.trees.getFirst().view.getParent() == git.tab;
+        assert git.panel.status.getText().equals("Could not compare with the parent branch: locked");
+        assert !git.trees.getFirst().disposed && git.trees.getFirst().view.getParent() == git.panel;
     }
 
-    private static void whenTabClosesDuringComparison_ignoresLateResult() {
+    private static void whenWindowClosesDuringComparison_ignoresLateResult() {
         // Arrange
         var git = new Git();
-        git.tab.addNotify();
-        git.tab.dispose();
+        git.panel.addNotify();
+        git.panel.dispose();
 
         // Act
         git.answer(edited("a.txt"));

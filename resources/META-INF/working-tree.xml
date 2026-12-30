@@ -1,2 +1,7 @@
-<!-- Lets the Working Tree tab use the Git plugin when it is enabled. ReviewsWindow adds the tab. -->
-<idea-plugin/>
+<!-- Loaded only when the bundled Git plugin is enabled. Reviews need neither Git nor a checkout. -->
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Working Tree Diff" anchor="bottom" icon="/icons/workingTreeDiff.svg"
+                    factoryClass="reviews.worktree.WorkingTreeWindow"/>
+    </extensions>
+</idea-plugin>

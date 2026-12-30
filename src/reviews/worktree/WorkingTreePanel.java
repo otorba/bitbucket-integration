@@ -11,8 +11,8 @@ import javax.swing.*;
 import reviews.worktree.Comparison.*;
 import static reviews.ui.Controls.*;
 
-// Keeps the comparison with the parent branch current while the tab is visible. All state belongs to the Swing thread.
-final class WorkingTreeTab extends JPanel implements Disposable {
+// Keeps the comparison with the parent branch current while the tool window is visible. All state belongs to the Swing thread.
+final class WorkingTreePanel extends JPanel implements Disposable {
     private static final int DELAY = 300, LISTED_CONFLICTS = 10;
 
     // Git and Rider's change tree. Results return on the Swing thread.
@@ -37,7 +37,7 @@ final class WorkingTreeTab extends JPanel implements Disposable {
     private long started;
     private boolean loading, changed, disposed;
 
-    WorkingTreeTab(Source source) {
+    WorkingTreePanel(Source source) {
         super(new BorderLayout());
         this.source = source;
         delay.setRepeats(false);
@@ -52,7 +52,7 @@ final class WorkingTreeTab extends JPanel implements Disposable {
         });
     }
 
-    // Files or branches changed. A burst of edits shares one comparison, and a hidden tab waits until it is shown.
+    // Files or branches changed. A burst of edits shares one comparison, and a hidden window waits until it is shown.
     void changed() {
         changed = true;
         if (!disposed && !loading) delay.start();

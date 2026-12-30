@@ -1,6 +1,5 @@
 package reviews.worktree;
 
-import com.intellij.dvcs.repo.VcsRepositoryManager;
 import com.intellij.dvcs.ui.CompareBranchesDiffPanel;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
@@ -12,8 +11,6 @@ import com.intellij.openapi.vcs.changes.*;
 import com.intellij.openapi.vcs.changes.ui.AsyncChangesBrowserBase;
 import com.intellij.openapi.vcs.impl.ChangesBrowserToolWindow;
 import com.intellij.openapi.vfs.VirtualFile;
-import com.intellij.openapi.wm.ToolWindow;
-import com.intellij.ui.content.ContentFactory;
 import com.intellij.vcsUtil.VcsUtil;
 import git4idea.*;
 import git4idea.branch.*;
@@ -30,7 +27,7 @@ import javax.swing.*;
 import reviews.worktree.Comparison.*;
 
 // Compares the checked-out branch with branch.<name>.parent from the Git config and shows it in Rider's own diff panel.
-public final class GitWorkingTree implements WorkingTreeTab.Source {
+final class GitWorkingTree implements WorkingTreePanel.Source {
     private static final Logger LOG = Logger.getInstance(GitWorkingTree.class);
     private final Project project;
     // Depends only on commits, so edits reuse it. Only one load runs at a time.
@@ -43,22 +40,7 @@ public final class GitWorkingTree implements WorkingTreeTab.Source {
         }
     }
 
-    private GitWorkingTree(Project project) { this.project = project; }
-
-    public static void addTo(Project project, ToolWindow window) {
-        var tab = new WorkingTreeTab(new GitWorkingTree(project));
-        var content = ContentFactory.getInstance().createContent(tab, "Working Tree", false);
-        content.setCloseable(false);
-        content.setDisposer(tab);
-        Runnable changed = () -> ApplicationManager.getApplication().invokeLater(tab::changed);
-        var events = project.getMessageBus().connect(tab);
-        events.subscribe(ChangeListListener.TOPIC, new ChangeListListener() {
-            @Override public void changeListUpdateDone() { changed.run(); }
-        });
-        events.subscribe(GitRepository.GIT_REPO_CHANGE, (GitRepositoryChangeListener) repository -> changed.run());
-        events.subscribe(VcsRepositoryManager.VCS_REPOSITORY_MAPPING_UPDATED, changed::run);
-        window.getContentManager().addContent(content);
-    }
+    GitWorkingTree(Project project) { this.project = project; }
 
     @Override public void load(Consumer<Comparison> done) {
         background(this::compare, done, error -> {
@@ -178,9 +160,9 @@ public final class GitWorkingTree implements WorkingTreeTab.Source {
         });
     }
 
-    @Override public WorkingTreeTab.Tree tree(Diff diff) { return new BranchTree(diff); }
+    @Override public WorkingTreePanel.Tree tree(Diff diff) { return new BranchTree(diff); }
 
-    private final class BranchTree implements WorkingTreeTab.Tree {
+    private final class BranchTree implements WorkingTreePanel.Tree {
         private final CompareBranchesDiffPanel panel;
 
         BranchTree(Diff diff) {
