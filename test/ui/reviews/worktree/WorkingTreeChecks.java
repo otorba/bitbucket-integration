@@ -50,7 +50,7 @@ public final class WorkingTreeChecks {
         }
         @Override public void sync() { syncs++; }
         @Override public void chooseParent(JComponent owner, Runnable done) { done.run(); }
-        @Override public WorkingTreePanel.Tree tree(Diff diff, Runnable parentChosen) {
+        @Override public WorkingTreePanel.Tree tree(Runnable parentChosen) {
             trees.add(new Files(parentChosen));
             return trees.getLast();
         }

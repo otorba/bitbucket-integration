@@ -24,7 +24,7 @@ final class WorkingTreePanel extends JPanel implements Disposable {
         void sync();
         void chooseParent(JComponent owner, Runnable done);
         // The tree offers another parent itself and runs parentChosen afterwards.
-        Tree tree(Diff diff, Runnable parentChosen);
+        Tree tree(Runnable parentChosen);
     }
 
     interface Tree extends Disposable {
@@ -126,7 +126,7 @@ final class WorkingTreePanel extends JPanel implements Disposable {
             (count > LISTED_CONFLICTS ? "…" : "")) + "</html>");
         if (shown == null || !shown.sameFiles(diff)) {
             if (tree == null) {
-                tree = source.tree(diff, this::refresh);
+                tree = source.tree(this::refresh);
                 add(tree.component());
             }
             tree.show(diff);

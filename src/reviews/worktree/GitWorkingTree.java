@@ -1,7 +1,5 @@
 package reviews.worktree;
 
-import com.intellij.dvcs.branch.DvcsCompareSettings;
-import com.intellij.dvcs.ui.CompareBranchesDiffPanel;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
@@ -11,7 +9,8 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.vcs.*;
 import com.intellij.openapi.vcs.changes.*;
-import com.intellij.openapi.vcs.changes.ui.AsyncChangesBrowserBase;
+import com.intellij.openapi.vcs.changes.ui.ChangesTree;
+import com.intellij.openapi.vcs.changes.ui.SimpleAsyncChangesBrowser;
 import com.intellij.openapi.vcs.impl.ChangesBrowserToolWindow;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -19,20 +18,19 @@ import com.intellij.openapi.vfs.newvfs.NewVirtualFile;
 import com.intellij.openapi.vfs.newvfs.RefreshQueue;
 import com.intellij.vcsUtil.VcsUtil;
 import git4idea.*;
-import git4idea.branch.*;
+import git4idea.branch.GitBranchUtil;
+import git4idea.changes.GitChangeUtils;
 import git4idea.commands.*;
 import git4idea.config.GitConfigUtil;
 import git4idea.history.GitHistoryUtils;
 import git4idea.repo.*;
-import git4idea.util.GitLocalCommitCompareInfo;
-import java.awt.BorderLayout;
 import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import javax.swing.*;
 import reviews.worktree.Comparison.*;
 
-// Shows what the checked-out branch changed since branch.<name>.parent from the Git config, in Rider's own diff panel.
+// Shows what the checked-out branch changed since branch.<name>.parent from the Git config, in Rider's own change tree.
 final class GitWorkingTree implements WorkingTreePanel.Source {
     private static final Logger LOG = Logger.getInstance(GitWorkingTree.class);
     private final Project project;
@@ -80,7 +78,7 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
         var remote = ParentBranch.remote(branches, parent);
         var current = merge(repository, head, parent.getName(), branches.getHash(parent).asString(),
             remote == null ? null : remote.getName(), remote == null ? null : branches.getHash(remote).asString());
-        var changes = new ArrayList<>(GitBranchWorker.loadTotalDiff(repository, current.base()));
+        var changes = new ArrayList<>(GitChangeUtils.getDiffWithWorkingDir(project, repository.getRoot(), current.base(), null, false));
         addUnsaved(repository, current.base(), changes);
         return new Diff(repository, branch, name, current.ref(), current.base(), changes, current.conflicts());
     }
@@ -140,8 +138,8 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
                 if (file == null || ChangeListManager.getInstance(project).getChange(file) == null ||
                     GitRepositoryManager.getInstance(project).getRepositoryForFileQuick(file) != repository) continue;
                 var path = VcsUtil.getFilePath(file);
-                if (listed.add(path)) changes.add(new Change(CurrentContentRevision.create(path),
-                    GitContentRevision.createRevision(path, revision, project), FileStatus.MODIFIED));
+                if (listed.add(path)) changes.add(new Change(GitContentRevision.createRevision(path, revision, project),
+                    CurrentContentRevision.create(path), FileStatus.MODIFIED));
             }
         });
     }
@@ -181,43 +179,26 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
         });
     }
 
-    @Override public WorkingTreePanel.Tree tree(Diff diff, Runnable parentChosen) {
-        return new BranchTree(diff, parentChosen);
-    }
-
-    // Rider's swap setting would reverse the diffs, and the header names one direction only.
-    private static final DvcsCompareSettings PARENT_FIRST = new DvcsCompareSettings() {
-        @Override public boolean shouldSwapSidesInCompareBranches() { return false; }
-        @Override public void setSwapSidesInCompareBranches(boolean swap) {}
-    };
+    @Override public WorkingTreePanel.Tree tree(Runnable parentChosen) { return new BranchTree(parentChosen); }
 
     private final class BranchTree implements WorkingTreePanel.Tree {
-        private final CompareBranchesDiffPanel panel;
+        private final SimpleAsyncChangesBrowser browser = new SimpleAsyncChangesBrowser(project, false, true);
 
-        BranchTree(Diff diff, Runnable parentChosen) {
-            panel = new CompareBranchesDiffPanel(project, PARENT_FIRST, diff.ref(), diff.branch());
-            // The window's header already names both branches.
-            ((BorderLayout) panel.getLayout()).getLayoutComponent(BorderLayout.NORTH).setVisible(false);
-            var browser = panel.getChangesBrowser();
+        BranchTree(Runnable parentChosen) {
             browser.hideViewerBorder();
+            var files = browser.getViewer();
+            files.setTreeStateStrategy(ChangesTree.KEEP_NON_EMPTY);
             // A refresh keeps the scroll position instead of jumping back to the selected file.
-            browser.getViewer().setScrollToSelection(false);
+            files.setScrollToSelection(false);
+            files.setEmptyText("No differences");
             browser.setShowDiffActionPreview(ChangesBrowserToolWindow.createDiffPreview(project, browser, this));
             // The toolbar owns the popup because a narrow window moves the button into a menu that closes on click.
             browser.addToolbarAction(DumbAwareAction.create("Change Parent Branch…", AllIcons.Vcs.Branch,
                 e -> chooseParent(browser.getToolbar().getComponent(), parentChosen)));
-            panel.setEmptyText("No differences");
         }
 
-        @Override public JComponent component() { return panel; }
-
-        @Override public void show(Diff diff) {
-            // "Get from Branch" restores the content shown in the diff, not the parent's latest.
-            var info = new GitLocalCommitCompareInfo(project, diff.base());
-            info.putTotalDiff(diff.repository(), diff.changes());
-            panel.setCompareInfo(info);
-        }
-
-        @Override public void dispose() { ((AsyncChangesBrowserBase) panel.getChangesBrowser()).shutdown(); }
+        @Override public JComponent component() { return browser; }
+        @Override public void show(Diff diff) { browser.setChangesToDisplay(diff.changes()); }
+        @Override public void dispose() { browser.shutdown(); }
     }
 }
