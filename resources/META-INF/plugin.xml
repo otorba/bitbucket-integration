@@ -2,7 +2,7 @@
     <id>dev.otorba.bitbucket.reviews</id>
     <name>Bitbucket Reviews</name>
     <vendor>otorba</vendor>
-    <version>0.6.13</version>
+    <version>0.6.14</version>
     <idea-version since-build="261" until-build="261.*"/>
     <description>Review assigned Bitbucket Data Center pull requests and reply to discussions on your own PRs in Rider. Includes native diffs, local drafts, batch comments, deadlines and optional Jira checks.</description>
     <depends>com.intellij.modules.rider</depends>
