@@ -3,6 +3,7 @@ package reviews.worktree;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.util.text.StringUtil;
 import java.awt.*;
 import java.awt.event.HierarchyEvent;
 import java.util.function.Consumer;
@@ -96,10 +97,11 @@ final class WorkingTreeTab extends JPanel implements Disposable {
         choose.setVisible(true);
         int count = diff.conflicts().size();
         conflicts.setVisible(count != 0);
-        conflicts.setToolTipText(count == 0 ? null : "Merging " + diff.mergeRef() + " needs manual resolution in " +
-            count + (count == 1 ? " file: " : " files: ") +
+        // Rider renders tooltips as HTML, and file names come from other people's branches.
+        conflicts.setToolTipText(count == 0 ? null : "<html>" + StringUtil.escapeXmlEntities(
+            "Merging " + diff.mergeRef() + " needs manual resolution in " + count + (count == 1 ? " file: " : " files: ") +
             String.join(", ", diff.conflicts().subList(0, Math.min(count, LISTED_CONFLICTS))) +
-            (count > LISTED_CONFLICTS ? "…" : ""));
+            (count > LISTED_CONFLICTS ? "…" : "")) + "</html>");
         if (shown == null || !shown.sameFiles(diff)) {
             if (tree == null) {
                 tree = source.tree(diff);

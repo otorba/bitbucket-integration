@@ -222,8 +222,9 @@ public final class WorkingTreeChecks {
         record Row(List<String> files, String tooltip) {}
         var many = java.util.stream.IntStream.rangeClosed(1, 12).mapToObj(Integer::toString).toList();
         for (var row : List.of(
-            new Row(List.of("a.txt"), "Merging origin/main needs manual resolution in 1 file: a.txt"),
-            new Row(many, "Merging origin/main needs manual resolution in 12 files: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10…"))) {
+            new Row(List.of("a.txt"), "<html>Merging origin/main needs manual resolution in 1 file: a.txt</html>"),
+            new Row(List.of("<img src=x>&.txt"), "<html>Merging origin/main needs manual resolution in 1 file: &lt;img src=x&gt;&amp;.txt</html>"),
+            new Row(many, "<html>Merging origin/main needs manual resolution in 12 files: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10…</html>"))) {
             // Arrange
             var git = new Git();
 
