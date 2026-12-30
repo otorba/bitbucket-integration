@@ -83,8 +83,8 @@ public final class WorkingTreeChecks {
         return new Change(new SimpleContentRevision("old", file, "1"), new SimpleContentRevision("new", file, "2"), status);
     }
 
-    private static Diff diff(String branch, String tip, List<String> conflicts, Change... changes) {
-        return new Diff(null, branch, "main", tip, List.of(changes), "origin/main", conflicts);
+    private static Diff diff(String branch, String base, List<String> conflicts, Change... changes) {
+        return new Diff(null, branch, "origin/main", base, List.of(changes), conflicts);
     }
 
     private static Diff edited(String path) { return diff("feature", "1", List.of(), change(path, FileStatus.MODIFIED)); }
@@ -114,7 +114,7 @@ public final class WorkingTreeChecks {
 
         // Assert
         assert git.trees.getLast().updates.equals(List.of(List.of("MODIFIED /repo/a.txt"))) : git.trees.getLast().updates;
-        assert git.trees.getLast().view.getParent() == git.panel && git.panel.status.getText().equals("Parent main");
+        assert git.trees.getLast().view.getParent() == git.panel && git.panel.status.getText().equals("Parent origin/main");
     }
 
     private static void whenManyFilesChange_runsOneComparison() {
@@ -212,7 +212,7 @@ public final class WorkingTreeChecks {
             new Row("another file", diff("feature", "1", List.of(), change("a.txt", FileStatus.MODIFIED), change("b.txt", FileStatus.MODIFIED)),
                 List.of("MODIFIED /repo/a.txt", "MODIFIED /repo/b.txt")),
             new Row("same file deleted", diff("feature", "1", List.of(), change("a.txt", FileStatus.DELETED)), List.of("DELETED /repo/a.txt")),
-            new Row("parent moved", diff("feature", "2", List.of(), change("a.txt", FileStatus.MODIFIED)), List.of("MODIFIED /repo/a.txt")))) {
+            new Row("parent merged", diff("feature", "2", List.of(), change("a.txt", FileStatus.MODIFIED)), List.of("MODIFIED /repo/a.txt")))) {
             // Arrange
             var git = new Git();
             git.open(edited("a.txt"));

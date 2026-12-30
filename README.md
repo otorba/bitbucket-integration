@@ -36,12 +36,12 @@ The dot is local to this Rider session. Reading a PR in another app does not cle
 
 ## Working Tree Diff
 
-The **Working Tree Diff** tool window compares your checked-out branch, including uncommitted edits, with its parent branch. It shows the same file tree and diffs as Rider's **Show Diff with Working Tree** and keeps them current while you work. Open it from the tool window bar or **View → Tool Windows → Working Tree Diff**. It is separate from Bitbucket Reviews and needs no Bitbucket account.
+The **Working Tree Diff** tool window shows what your checked-out branch changed since its parent branch, including uncommitted edits. It uses the same file tree and diffs as Rider's **Show Diff with Working Tree** and keeps them current while you work. Open it from the tool window bar or **View → Tool Windows → Working Tree Diff**. It is separate from Bitbucket Reviews and needs no Bitbucket account.
 
 * The parent is the `branch.<name>.parent` value in the repository's Git config. If it is missing or names a deleted branch, choose **Select parent branch…** and type to filter the list. The choice is saved to the same setting. **Change parent…** replaces it.
-* Files are compared with the latest commit of the parent branch you have locally, so work that others added to the parent also appears. If the parent was never checked out here, the window uses its `origin` copy.
+* Files are compared with the last commit your branch shares with the parent, as in a pull request. Work that others added to the parent stays out of the list, before and after you merge it. The window uses the parent's `origin` copy unless your local one has commits that were never pushed.
 * The list updates after edits, commits, checkouts and fetches. Unsaved edits to tracked files count. New files appear once you add them to Git. While the window is visible, changes made outside Rider, such as in a terminal or by a coding agent, are picked up within a few seconds without switching to Rider. A hidden window does no work and catches up when you open it.
-* **Conflicts** means that merging the parent needs manual resolution. Hover over it for the files. The check uses committed work only and prefers the parent's `origin` copy when your local one is behind. It never fetches, so fetch first to match Bitbucket's latest state. It needs Git 2.38 or later.
+* **Conflicts** means that merging the parent needs manual resolution. Hover over it for the files. The check uses committed work only. The window never fetches, so fetch first to match Bitbucket's latest state. It needs Git 2.38 or later.
 * In a project with several repositories, the window follows the one selected in Rider's branch widget.
 
 The window needs Rider's bundled Git plugin. Without it, the rest of Bitbucket Reviews works as before.

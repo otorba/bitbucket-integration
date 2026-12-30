@@ -29,7 +29,7 @@ import java.util.function.Consumer;
 import javax.swing.*;
 import reviews.worktree.Comparison.*;
 
-// Compares the checked-out branch with branch.<name>.parent from the Git config and shows it in Rider's own diff panel.
+// Shows what the checked-out branch changed since branch.<name>.parent from the Git config, in Rider's own diff panel.
 final class GitWorkingTree implements WorkingTreePanel.Source {
     private static final Logger LOG = Logger.getInstance(GitWorkingTree.class);
     private final Project project;
@@ -38,7 +38,8 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
     // The working tree and the shared Git directory, which is elsewhere for a linked worktree.
     private volatile List<VirtualFile> roots = List.of();
 
-    private record Merge(GitRepository repository, String head, String local, String remote, String ref, List<String> conflicts) {
+    private record Merge(GitRepository repository, String head, String local, String remote, String ref,
+                         String base, List<String> conflicts) {
         boolean covers(GitRepository repository, String head, String local, String remote) {
             return this.repository == repository && head.equals(this.head) && local.equals(this.local) &&
                 Objects.equals(remote, this.remote);
@@ -73,13 +74,12 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
         var branches = repository.getBranches();
         var parent = ParentBranch.find(branches, name);
         if (parent == null) return new Notice("Parent branch " + name + " no longer exists.", true);
-        String tip = branches.getHash(parent).asString();
         var remote = ParentBranch.remote(branches, parent);
-        var current = merge(repository, head, parent.getName(), tip, remote == null ? null : remote.getName(),
-            remote == null ? null : branches.getHash(remote).asString());
-        var changes = new ArrayList<>(GitBranchWorker.loadTotalDiff(repository, tip));
-        addUnsaved(repository, tip, changes);
-        return new Diff(repository, branch, parent.getName(), tip, changes, current.ref(), current.conflicts());
+        var current = merge(repository, head, parent.getName(), branches.getHash(parent).asString(),
+            remote == null ? null : remote.getName(), remote == null ? null : branches.getHash(remote).asString());
+        var changes = new ArrayList<>(GitBranchWorker.loadTotalDiff(repository, current.base()));
+        addUnsaved(repository, current.base(), changes);
+        return new Diff(repository, branch, current.ref(), current.base(), changes, current.conflicts());
     }
 
     private GitRepository repository() { return GitBranchUtil.guessWidgetRepository(project, (VirtualFile) null); }
@@ -92,16 +92,20 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
         var known = merge;
         if (known != null && known.covers(repository, head, local, remote)) return known;
         String ref = parent, commit = local;
-        if (remote != null && !remote.equals(local)) {
-            var base = GitHistoryUtils.getMergeBase(project, repository.getRoot(), local, remote);
-            if (base != null && base.getRev().equals(local)) {
-                ref = remoteName;
-                commit = remote;
-            }
+        if (remote != null && (remote.equals(local) || local.equals(mergeBase(repository, local, remote)))) {
+            ref = remoteName;
+            commit = remote;
         }
-        known = new Merge(repository, head, local, remote, ref, conflicts(repository, head, commit));
+        String base = mergeBase(repository, head, commit);
+        if (base == null) throw new VcsException("The branch shares no commits with " + ref);
+        known = new Merge(repository, head, local, remote, ref, base, conflicts(repository, head, commit));
         merge = known;
         return known;
+    }
+
+    private String mergeBase(GitRepository repository, String first, String second) throws VcsException {
+        var base = GitHistoryUtils.getMergeBase(project, repository.getRoot(), first, second);
+        return base == null ? null : base.getRev();
     }
 
     private List<String> conflicts(GitRepository repository, String head, String commit) {
@@ -120,13 +124,13 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
         return List.of(entries).subList(1, entries.length);
     }
 
-    // Git reads the disk. A tracked file missing from its diff matches the parent there, so unsaved text is a modification.
-    private void addUnsaved(GitRepository repository, String tip, List<Change> changes) {
+    // Git reads the disk. A tracked file missing from its diff matches the base there, so unsaved text is a modification.
+    private void addUnsaved(GitRepository repository, String base, List<Change> changes) {
         var documents = FileDocumentManager.getInstance();
         var unsaved = documents.getUnsavedDocuments();
         if (unsaved.length == 0) return;
         var listed = new HashSet<>(ChangesUtil.getPaths(changes));
-        var revision = new GitRevisionNumber(tip);
+        var revision = new GitRevisionNumber(base);
         ApplicationManager.getApplication().runReadAction(() -> {
             for (var document : unsaved) {
                 var file = documents.getFile(document);
@@ -192,7 +196,8 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
         @Override public JComponent component() { return panel; }
 
         @Override public void show(Diff diff) {
-            var info = new GitLocalCommitCompareInfo(project, diff.parent());
+            // "Get from Branch" restores the content shown in the diff, not the parent's latest.
+            var info = new GitLocalCommitCompareInfo(project, diff.base());
             info.putTotalDiff(diff.repository(), diff.changes());
             panel.setCompareInfo(info);
         }

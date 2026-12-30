@@ -106,7 +106,7 @@ final class WorkingTreePanel extends JPanel implements Disposable {
         conflicts.setVisible(count != 0);
         // Rider renders tooltips as HTML, and file names come from other people's branches.
         conflicts.setToolTipText(count == 0 ? null : "<html>" + StringUtil.escapeXmlEntities(
-            "Merging " + diff.mergeRef() + " needs manual resolution in " + count + (count == 1 ? " file: " : " files: ") +
+            "Merging " + diff.parent() + " needs manual resolution in " + count + (count == 1 ? " file: " : " files: ") +
             String.join(", ", diff.conflicts().subList(0, Math.min(count, LISTED_CONFLICTS))) +
             (count > LISTED_CONFLICTS ? "…" : "")) + "</html>");
         if (shown == null || !shown.sameFiles(diff)) {
