@@ -13,6 +13,9 @@ public final class WorkingTreeChecks {
         SwingUtilities.invokeAndWait(() -> {
             whenThereIsNothingToCompare_explainsWhyAndOffersParentIfItHelps();
             whenParentIsSelected_showsItsFiles();
+            whenBranchHasParent_namesBothBranches();
+            whenWindowIsNarrow_wrapsHeaderInsteadOfCuttingIt();
+            whenParentIsChangedFromTree_comparesAgain();
             whenManyFilesChange_runsOneComparison();
             whenFilesChangeDuringComparison_comparesAgainAfterwards();
             whenFilesChangeInHiddenWindow_waitsUntilItIsShown();
@@ -47,8 +50,8 @@ public final class WorkingTreeChecks {
         }
         @Override public void sync() { syncs++; }
         @Override public void chooseParent(JComponent owner, Runnable done) { done.run(); }
-        @Override public WorkingTreePanel.Tree tree(Diff diff) {
-            trees.add(new Files());
+        @Override public WorkingTreePanel.Tree tree(Diff diff, Runnable parentChosen) {
+            trees.add(new Files(parentChosen));
             return trees.getLast();
         }
 
@@ -66,9 +69,12 @@ public final class WorkingTreeChecks {
     }
 
     private static final class Files implements WorkingTreePanel.Tree {
+        final Runnable parentChosen;
         final JLabel view = new JLabel();
         final List<List<String>> updates = new ArrayList<>();
         boolean disposed;
+
+        Files(Runnable parentChosen) { this.parentChosen = parentChosen; }
 
         @Override public JComponent component() { return view; }
         @Override public void show(Diff diff) {
@@ -84,7 +90,7 @@ public final class WorkingTreeChecks {
     }
 
     private static Diff diff(String branch, String base, List<String> conflicts, Change... changes) {
-        return new Diff(null, branch, "origin/main", base, List.of(changes), conflicts);
+        return new Diff(null, branch, "main", "origin/main", base, List.of(changes), conflicts);
     }
 
     private static Diff edited(String path) { return diff("feature", "1", List.of(), change(path, FileStatus.MODIFIED)); }
@@ -114,7 +120,55 @@ public final class WorkingTreeChecks {
 
         // Assert
         assert git.trees.getLast().updates.equals(List.of(List.of("MODIFIED /repo/a.txt"))) : git.trees.getLast().updates;
-        assert git.trees.getLast().view.getParent() == git.panel && git.panel.status.getText().equals("Parent origin/main");
+        assert git.trees.getLast().view.getParent() == git.panel && !git.panel.choose.isVisible();
+    }
+
+    private static void whenBranchHasParent_namesBothBranches() {
+        // Arrange
+        var git = new Git();
+
+        // Act
+        git.open(edited("a.txt"));
+
+        // Assert
+        String header = git.panel.status.getText() + " " + git.panel.target.getText();
+        assert header.equals("feature → main") : header;
+        assert git.panel.target.getToolTipText().equals("Changes since the last commit shared with origin/main") : git.panel.target.getToolTipText();
+    }
+
+    private static void whenWindowIsNarrow_wrapsHeaderInsteadOfCuttingIt() {
+        // Arrange
+        var git = new Git();
+        git.open(diff("feature/with-a-long-descriptive-name", "1", List.of("a.txt"), change("a.txt", FileStatus.MODIFIED)));
+        var panel = git.panel;
+        panel.setSize(2_000, 400);
+        panel.validate();
+        int wide = panel.conflicts.getParent().getHeight();
+
+        // Act
+        panel.setSize(panel.status.getPreferredSize().width + 20, 400);
+        panel.validate();
+
+        // Assert
+        var header = panel.conflicts.getParent();
+        assert header.getHeight() > wide : header.getHeight() + " after " + wide;
+        for (var item : List.of(panel.status, panel.target, panel.conflicts)) {
+            assert new java.awt.Rectangle(header.getSize()).contains(item.getBounds()) : item.getText() + " " + item.getBounds() + " in " + header.getSize();
+        }
+    }
+
+    private static void whenParentIsChangedFromTree_comparesAgain() {
+        // Arrange
+        var git = new Git();
+        git.open(edited("a.txt"));
+
+        // Act
+        git.trees.getFirst().parentChosen.run();
+        git.answer(new Diff(null, "feature", "release", "origin/release", "2", List.of(), List.of()));
+
+        // Assert
+        assert git.panel.target.getText().equals("→ release") : git.panel.target.getText();
+        assert git.trees.size() == 2 && git.trees.getFirst().disposed : git.trees.size();
     }
 
     private static void whenManyFilesChange_runsOneComparison() {

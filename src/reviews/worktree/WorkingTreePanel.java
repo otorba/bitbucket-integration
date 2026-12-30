@@ -4,6 +4,8 @@ import com.intellij.icons.AllIcons;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.text.StringUtil;
+import com.intellij.util.ui.JBUI;
+import com.intellij.util.ui.WrapLayout;
 import java.awt.*;
 import java.awt.event.HierarchyEvent;
 import java.util.function.Consumer;
@@ -21,7 +23,8 @@ final class WorkingTreePanel extends JPanel implements Disposable {
         // Looks for files changed outside Rider, which otherwise go unnoticed until its window is activated.
         void sync();
         void chooseParent(JComponent owner, Runnable done);
-        Tree tree(Diff diff);
+        // The tree offers another parent itself and runs parentChosen afterwards.
+        Tree tree(Diff diff, Runnable parentChosen);
     }
 
     interface Tree extends Disposable {
@@ -31,8 +34,11 @@ final class WorkingTreePanel extends JPanel implements Disposable {
 
     private final Source source;
     final JLabel status = label("Comparing with the parent branch…");
+    final JLabel target = label("");
     final JLabel conflicts = label("Conflicts");
-    final JButton choose = new JButton();
+    final JButton choose = new JButton("Select parent branch…");
+    // Long branch names wrap to another line instead of being cut.
+    private final JPanel header = new JPanel(new WrapLayout(FlowLayout.LEADING, JBUI.scale(6), JBUI.scale(2)));
     final Timer delay = new Timer(DELAY, e -> load());
     final Timer sync;
     private Tree tree;
@@ -50,7 +56,8 @@ final class WorkingTreePanel extends JPanel implements Disposable {
         conflicts.setVisible(false);
         choose.setVisible(false);
         choose.addActionListener(e -> source.chooseParent(choose, this::refresh));
-        add(row(status, conflicts, choose), BorderLayout.NORTH);
+        for (var item : new JComponent[]{status, target, conflicts, choose}) header.add(item);
+        add(header, BorderLayout.NORTH);
         addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) return;
             if (isShowing()) sync.start();
@@ -86,32 +93,40 @@ final class WorkingTreePanel extends JPanel implements Disposable {
         delay.setInitialDelay((int) Math.max(DELAY, (System.nanoTime() - started) / 1_000_000));
         switch (next) {
             case Diff diff -> show(diff);
-            case Failure failure -> status.setText(failure.text());
+            case Failure failure -> say(failure.text());
             case Notice notice -> {
                 clear();
-                status.setText(notice.text());
-                choose.setText("Select parent branch…");
+                say(notice.text());
                 choose.setVisible(notice.choose());
             }
         }
         if (changed) changed();
     }
 
+    private void say(String text) {
+        status.setText(text);
+        status.setToolTipText(null);
+        target.setText("");
+    }
+
     private void show(Diff diff) {
         if (shown != null && !shown.sameBranches(diff)) clear();
-        status.setText("Parent " + diff.parent());
-        choose.setText("Change parent…");
-        choose.setVisible(true);
+        status.setText(diff.branch());
+        target.setText("→ " + diff.parent());
+        String compared = "Changes since the last commit shared with " + diff.ref();
+        status.setToolTipText(compared);
+        target.setToolTipText(compared);
+        choose.setVisible(false);
         int count = diff.conflicts().size();
         conflicts.setVisible(count != 0);
         // Rider renders tooltips as HTML, and file names come from other people's branches.
         conflicts.setToolTipText(count == 0 ? null : "<html>" + StringUtil.escapeXmlEntities(
-            "Merging " + diff.parent() + " needs manual resolution in " + count + (count == 1 ? " file: " : " files: ") +
+            "Merging " + diff.ref() + " needs manual resolution in " + count + (count == 1 ? " file: " : " files: ") +
             String.join(", ", diff.conflicts().subList(0, Math.min(count, LISTED_CONFLICTS))) +
             (count > LISTED_CONFLICTS ? "…" : "")) + "</html>");
         if (shown == null || !shown.sameFiles(diff)) {
             if (tree == null) {
-                tree = source.tree(diff);
+                tree = source.tree(diff, this::refresh);
                 add(tree.component());
             }
             tree.show(diff);

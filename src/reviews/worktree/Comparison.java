@@ -13,10 +13,12 @@ sealed interface Comparison {
     // Git failed. The previous result is still the best one available.
     record Failure(String text) implements Comparison {}
 
-    // Base is the last commit shared with the parent. Conflicts are the files that need a manual merge with the parent.
-    record Diff(Repository repository, String branch, String parent, String base, List<Change> changes, List<String> conflicts) implements Comparison {
+    // Parent is the configured name and ref is the copy of it in use, such as origin/main. Base is the last commit shared
+    // with ref. Conflicts are the files that need a manual merge with ref.
+    record Diff(Repository repository, String branch, String parent, String ref, String base, List<Change> changes,
+                List<String> conflicts) implements Comparison {
         boolean sameBranches(Diff other) {
-            return repository == other.repository && branch.equals(other.branch) && parent.equals(other.parent);
+            return repository == other.repository && branch.equals(other.branch) && ref.equals(other.ref);
         }
 
         // Change compares paths only, so an edited file that becomes a deletion needs the status as well.

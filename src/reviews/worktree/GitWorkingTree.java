@@ -1,9 +1,12 @@
 package reviews.worktree;
 
+import com.intellij.dvcs.branch.DvcsCompareSettings;
 import com.intellij.dvcs.ui.CompareBranchesDiffPanel;
+import com.intellij.icons.AllIcons;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.vcs.*;
@@ -19,10 +22,10 @@ import git4idea.*;
 import git4idea.branch.*;
 import git4idea.commands.*;
 import git4idea.config.GitConfigUtil;
-import git4idea.config.GitVcsSettings;
 import git4idea.history.GitHistoryUtils;
 import git4idea.repo.*;
 import git4idea.util.GitLocalCommitCompareInfo;
+import java.awt.BorderLayout;
 import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
@@ -79,7 +82,7 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
             remote == null ? null : remote.getName(), remote == null ? null : branches.getHash(remote).asString());
         var changes = new ArrayList<>(GitBranchWorker.loadTotalDiff(repository, current.base()));
         addUnsaved(repository, current.base(), changes);
-        return new Diff(repository, branch, current.ref(), current.base(), changes, current.conflicts());
+        return new Diff(repository, branch, name, current.ref(), current.base(), changes, current.conflicts());
     }
 
     private GitRepository repository() { return GitBranchUtil.guessWidgetRepository(project, (VirtualFile) null); }
@@ -178,18 +181,31 @@ final class GitWorkingTree implements WorkingTreePanel.Source {
         });
     }
 
-    @Override public WorkingTreePanel.Tree tree(Diff diff) { return new BranchTree(diff); }
+    @Override public WorkingTreePanel.Tree tree(Diff diff, Runnable parentChosen) {
+        return new BranchTree(diff, parentChosen);
+    }
+
+    // Rider's swap setting would reverse the diffs, and the header names one direction only.
+    private static final DvcsCompareSettings PARENT_FIRST = new DvcsCompareSettings() {
+        @Override public boolean shouldSwapSidesInCompareBranches() { return false; }
+        @Override public void setSwapSidesInCompareBranches(boolean swap) {}
+    };
 
     private final class BranchTree implements WorkingTreePanel.Tree {
         private final CompareBranchesDiffPanel panel;
 
-        BranchTree(Diff diff) {
-            panel = new CompareBranchesDiffPanel(project, GitVcsSettings.getInstance(project), diff.parent(), diff.branch());
+        BranchTree(Diff diff, Runnable parentChosen) {
+            panel = new CompareBranchesDiffPanel(project, PARENT_FIRST, diff.ref(), diff.branch());
+            // The window's header already names both branches.
+            ((BorderLayout) panel.getLayout()).getLayoutComponent(BorderLayout.NORTH).setVisible(false);
             var browser = panel.getChangesBrowser();
             browser.hideViewerBorder();
             // A refresh keeps the scroll position instead of jumping back to the selected file.
             browser.getViewer().setScrollToSelection(false);
             browser.setShowDiffActionPreview(ChangesBrowserToolWindow.createDiffPreview(project, browser, this));
+            // The toolbar owns the popup because a narrow window moves the button into a menu that closes on click.
+            browser.addToolbarAction(DumbAwareAction.create("Change Parent Branch…", AllIcons.Vcs.Branch,
+                e -> chooseParent(browser.getToolbar().getComponent(), parentChosen)));
             panel.setEmptyText("No differences");
         }
 

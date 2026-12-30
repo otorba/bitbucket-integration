@@ -38,7 +38,8 @@ The dot is local to this Rider session. Reading a PR in another app does not cle
 
 The **Working Tree Diff** tool window shows what your checked-out branch changed since its parent branch, including uncommitted edits. It uses the same file tree and diffs as Rider's **Show Diff with Working Tree** and keeps them current while you work. Open it from the tool window bar or **View → Tool Windows → Working Tree Diff**. It is separate from Bitbucket Reviews and needs no Bitbucket account.
 
-* The parent is the `branch.<name>.parent` value in the repository's Git config. If it is missing or names a deleted branch, choose **Select parent branch…** and type to filter the list. The choice is saved to the same setting. **Change parent…** replaces it.
+* The parent is the `branch.<name>.parent` value in the repository's Git config. If it is missing or names a deleted branch, choose **Select parent branch…** and type to filter the list. The choice is saved to the same setting. The branch icon in the toolbar, after the view options, changes it later.
+* The header reads `feature → parent`. Diffs show the parent on the left and your files on the right.
 * Files are compared with the last commit your branch shares with the parent, as in a pull request. Work that others added to the parent stays out of the list, before and after you merge it. The window uses the parent's `origin` copy unless your local one has commits that were never pushed.
 * The list updates after edits, commits, checkouts and fetches. Unsaved edits to tracked files count. New files appear once you add them to Git. While the window is visible, changes made outside Rider, such as in a terminal or by a coding agent, are picked up within a few seconds without switching to Rider. A hidden window does no work and catches up when you open it.
 * **Conflicts** means that merging the parent needs manual resolution. Hover over it for the files. The check uses committed work only. The window never fetches, so fetch first to match Bitbucket's latest state. It needs Git 2.38 or later.
@@ -141,9 +142,9 @@ Each tool window keeps its own in-memory caches. Reconnecting, changing account 
 
 These are estimated retained payload sizes. Active views, in-flight requests and JVM overhead use additional memory. Oversized results are displayed without caching. Large queue comparisons retain only a count until opened.
 
-## Scope of 0.6.14
+## Scope of 0.6.15
 
-The new **Working Tree Diff** tool window keeps the comparison with your parent branch current and warns about merge conflicts.
+The **Working Tree Diff** header is now just `feature → parent`, and changing the parent moved to the toolbar.
 
 Look for the speech bubble with a checkmark in Rider’s tool window bar to open Bitbucket Reviews.
 
